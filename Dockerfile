@@ -36,4 +36,4 @@ RUN chown -R node:node /app
 
 USER node
 EXPOSE 4321
-CMD ["pnpm", "start"]
+CMD ["node", "dist/server/entry.mjs"]
