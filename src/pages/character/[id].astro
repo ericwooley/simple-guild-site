@@ -116,6 +116,8 @@ const profileReviewLink = profile && guild
     </GuildPanel>
   ) : <>
     <GuildPanel id="character-summary" title="Character details" icon="users">
+      <div class={`profile-hero-layout${(profile.renderUrl || profile.avatarUrl) ? ' profile-hero-with-art' : ''}`}>
+      <div class="profile-hero-meta">
       <dl>
         <div><dt>Character</dt><dd><span class={profile.level ? levelQualityClass(profile.level) : ''}>{[profile.level ? `Level ${profile.level}` : null, profile.className].filter(Boolean).join(' ') || 'Unknown'}</span></dd></div>
         <div><dt>Realm</dt><dd>{profile.realm}</dd></div>
@@ -156,6 +158,19 @@ const profileReviewLink = profile && guild
       <div class="badges">
         {profile.isGuildPrimary && <span class="badge">Primary</span>}
         {profile.titles.map(title => <span class="badge">{title}</span>)}
+      </div>
+      </div>
+      {(profile.renderUrl || profile.avatarUrl) && (
+        <div class="profile-portrait-stage">
+          <img
+            src={profile.renderUrl || profile.avatarUrl}
+            alt={`${profile.name} portrait`}
+            class={profile.renderUrl ? 'profile-render-img' : 'profile-avatar-large'}
+            loading="eager"
+            decoding="async"
+          />
+        </div>
+      )}
       </div>
     </GuildPanel>
 

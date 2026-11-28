@@ -363,9 +363,9 @@ export async function getPortalData(request) {
   if (!identity) return output;
   const safeCharacter = (c, state = null, activeGuildSlug = null) => {
     const inActiveGuild = activeGuildSlug ? c.guildSlug === activeGuildSlug : true;
-    return {id:c.id,name:c.name,realm:c.realm,region:c.region ?? 'us',ruleset:c.ruleset ?? null,level:c.level ?? null,className:c.className ?? null,raceName:c.raceName ?? null,faction:c.faction ?? null,guildName:c.guildName ?? null,guildSlug:c.guildSlug ?? null,guildId:c.guildId ?? null,guildRank:(state && inActiveGuild) ? rankNameFor(state,c.guildRankIndex,c.guildRank ?? null) : (c.guildRank ?? null),guildRankIndex:c.guildRankIndex ?? null,equippedItemLevel:c.equippedItemLevel ?? null,averageItemLevel:c.averageItemLevel ?? null,lastLoginAt:c.lastLoginAt instanceof Date ? c.lastLoginAt.toISOString() : (c.lastLoginAt ?? null),professions:Array.isArray(c.professions) ? c.professions : [],isMain:Boolean(c.isMain),verified:Boolean(c.verified),titles:c.titles ?? [],updatedAt:c.updatedAt instanceof Date ? c.updatedAt.toISOString() : (c.updatedAt ?? null)};
+    return {id:c.id,name:c.name,realm:c.realm,region:c.region ?? 'us',ruleset:c.ruleset ?? null,level:c.level ?? null,className:c.className ?? null,raceName:c.raceName ?? null,faction:c.faction ?? null,guildName:c.guildName ?? null,guildSlug:c.guildSlug ?? null,guildId:c.guildId ?? null,guildRank:(state && inActiveGuild) ? rankNameFor(state,c.guildRankIndex,c.guildRank ?? null) : (c.guildRank ?? null),guildRankIndex:c.guildRankIndex ?? null,equippedItemLevel:c.equippedItemLevel ?? null,averageItemLevel:c.averageItemLevel ?? null,lastLoginAt:c.lastLoginAt instanceof Date ? c.lastLoginAt.toISOString() : (c.lastLoginAt ?? null),avatarUrl:c.avatarUrl ?? null,renderUrl:c.renderUrl ?? null,professions:Array.isArray(c.professions) ? c.professions : [],isMain:Boolean(c.isMain),verified:Boolean(c.verified),titles:c.titles ?? [],updatedAt:c.updatedAt instanceof Date ? c.updatedAt.toISOString() : (c.updatedAt ?? null)};
   };
-  const accountCharactersRows = (await getPool().query(`SELECT id,name,realm,region,ruleset,level,class_name AS "className",race_name AS "raceName",faction,guild_name AS "guildName",guild_slug AS "guildSlug",guild_id AS "guildId",guild_rank AS "guildRank",guild_rank_index AS "guildRankIndex",equipped_item_level AS "equippedItemLevel",average_item_level AS "averageItemLevel",last_login_at AS "lastLoginAt",is_main AS "isMain",verified,updated_at AS "updatedAt" FROM account_characters WHERE account_id=$1 ORDER BY level DESC NULLS LAST,name ASC`,[identity.id])).rows;
+  const accountCharactersRows = (await getPool().query(`SELECT id,name,realm,region,ruleset,level,class_name AS "className",race_name AS "raceName",faction,guild_name AS "guildName",guild_slug AS "guildSlug",guild_id AS "guildId",guild_rank AS "guildRank",guild_rank_index AS "guildRankIndex",equipped_item_level AS "equippedItemLevel",average_item_level AS "averageItemLevel",last_login_at AS "lastLoginAt",avatar_url AS "avatarUrl",render_url AS "renderUrl",is_main AS "isMain",verified,updated_at AS "updatedAt" FROM account_characters WHERE account_id=$1 ORDER BY level DESC NULLS LAST,name ASC`,[identity.id])).rows;
   const acctProfMap = await loadAccountCharacterProfessions(getPool(), accountCharactersRows.map(c => c.id));
   const accountCharactersRaw = accountCharactersRows.map(c => ({ ...c, professions: acctProfMap.get(c.id) ?? [] }));
   const activeGuildId = await resolveActiveGuildId(getPool(), identity, accountCharactersRaw);
@@ -584,6 +584,8 @@ export async function getPortalData(request) {
       className: c.className ?? charMatch?.className ?? null,
       online: Boolean(c.online ?? charMatch?.online),
       zone: c.zone ?? charMatch?.zone ?? null,
+      avatarUrl: charMatch?.avatarUrl ?? c.avatarUrl ?? null,
+      renderUrl: charMatch?.renderUrl ?? c.renderUrl ?? null,
       titles: charMatch?.titles ?? [],
       commendationCount,
       helpingPoints,
@@ -731,6 +733,9 @@ export async function getPortalData(request) {
     }
     return out;
   };
+  const avatarByCharId = new Map(output.roster.filter(m => m.avatarUrl).map(m => [m.id, m.avatarUrl]));
+  const avatarByNormName = new Map(output.roster.filter(m => m.avatarUrl).map(m => [normalize(m.name), m.avatarUrl]));
+  const avatarFor = (charId, name) => (charId ? avatarByCharId.get(charId) : null) ?? (name ? avatarByNormName.get(normalize(name)) : null) ?? null;
   output.activityFeed = [
     ...output.commendations.map(c => ({ kind: 'commendation', ...c })),
     ...rolledDonations,
@@ -773,7 +778,13 @@ export async function getPortalData(request) {
       note: r.note || null,
       createdAt: r.createdAt
     }))
-  ].map(entry => ({ ...entry, plugs: plugsForEntry(entry) }))
+  ].map(entry => ({
+    ...entry,
+    actorAvatarUrl: entry.kind === 'commendation'
+      ? avatarFor(entry.authorCharacterId, entry.authorName)
+      : avatarFor(entry.actorCharacterId, entry.actorName),
+    plugs: plugsForEntry(entry),
+  }))
     .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
   if (access.isGuildMaster) {
     const loginRows = (await getPool().query(

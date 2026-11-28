@@ -84,7 +84,7 @@ export async function loadGuildState(db, guildId, guildRow = null, { includeRequ
   if (!guild) return null;
 
   const ranksRes = await db.query(`SELECT rank_index, name, approve_bank_requests, assign_titles, manage_guild_sync, manage_announcements FROM guild_ranks WHERE guild_id=$1 ORDER BY rank_index ASC`, [guildId]);
-  const charsRes = await db.query(`SELECT id, account_id, name, realm, guid, level, class_name, guild_rank, guild_rank_index, is_main, verified, active, online, zone, captured_at, updated_at, professions_complete_observed_at FROM guild_characters WHERE guild_id=$1`, [guildId]);
+  const charsRes = await db.query(`SELECT id, account_id, name, realm, guid, level, class_name, guild_rank, guild_rank_index, is_main, verified, active, online, zone, captured_at, updated_at, professions_complete_observed_at, avatar_url, render_url FROM guild_characters WHERE guild_id=$1`, [guildId]);
   const titlesRes = await db.query(`SELECT character_id, title FROM guild_character_titles WHERE guild_id=$1 ORDER BY title ASC`, [guildId]);
   const profsRes = await db.query(`SELECT character_id, profession_id, name, rank, max_rank, updated_at, observed_at FROM guild_character_professions WHERE guild_id=$1`, [guildId]);
   const recipesRes = await db.query(`SELECT character_id, profession_id, recipe_id, name, item_id, kind, offered FROM guild_character_recipes WHERE guild_id=$1`, [guildId]);
@@ -164,6 +164,8 @@ export async function loadGuildState(db, guildId, guildRow = null, { includeRequ
     ...(c.captured_at !== null ? { capturedAt: Number(c.captured_at) } : {}),
     updatedAt: iso(c.updated_at),
     professionsCompleteObservedAt: iso(c.professions_complete_observed_at),
+    avatarUrl: c.avatar_url ?? null,
+    renderUrl: c.render_url ?? null,
     titles: titlesByChar.get(c.id) ?? [],
     professions: profsByChar.get(c.id) ?? []
   }));
@@ -331,20 +333,23 @@ export async function saveGuildState(db, guildId, state, opts = {}) {
   }
   for (const c of targetChars) {
     await db.query(
-      `INSERT INTO guild_characters(guild_id, id, account_id, name, realm, guid, level, class_name, guild_rank, guild_rank_index, is_main, verified, active, online, zone, captured_at, updated_at, professions_complete_observed_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+      `INSERT INTO guild_characters(guild_id, id, account_id, name, realm, guid, level, class_name, guild_rank, guild_rank_index, is_main, verified, active, online, zone, captured_at, updated_at, professions_complete_observed_at, avatar_url, render_url)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
        ON CONFLICT(guild_id, id) DO UPDATE SET
          account_id=excluded.account_id, name=excluded.name, realm=excluded.realm, guid=excluded.guid,
          level=excluded.level, class_name=excluded.class_name, guild_rank=excluded.guild_rank,
          guild_rank_index=excluded.guild_rank_index, is_main=excluded.is_main, verified=excluded.verified,
          active=excluded.active, online=excluded.online, zone=excluded.zone,
          captured_at=excluded.captured_at, updated_at=excluded.updated_at,
-         professions_complete_observed_at=COALESCE(excluded.professions_complete_observed_at, guild_characters.professions_complete_observed_at)`,
+         professions_complete_observed_at=COALESCE(excluded.professions_complete_observed_at, guild_characters.professions_complete_observed_at),
+         avatar_url=COALESCE(excluded.avatar_url, guild_characters.avatar_url),
+         render_url=COALESCE(excluded.render_url, guild_characters.render_url)`,
       [
         guildId, c.id, c.accountId ?? null, c.name, c.realm || '', c.guid ?? null,
         c.level ?? null, c.className ?? null, c.guildRank ?? null, c.guildRankIndex ?? null,
         Boolean(c.isMain), Boolean(c.verified), c.active !== false, Boolean(c.online),
-        c.zone ?? null, c.capturedAt ?? null, c.updatedAt ?? null, c.professionsCompleteObservedAt ?? null
+        c.zone ?? null, c.capturedAt ?? null, c.updatedAt ?? null, c.professionsCompleteObservedAt ?? null,
+        c.avatarUrl ?? null, c.renderUrl ?? null
       ]
     );
     for (const title of c.titles ?? []) {

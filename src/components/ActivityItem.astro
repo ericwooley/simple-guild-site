@@ -41,6 +41,7 @@ const badgeByType: Record<string, string> = {
     <div class="activity-header">
       <div class="activity-actors">
         <span class="badge badge-donation">Donation</span>
+        {entry.actorAvatarUrl && <img class="char-avatar char-avatar-sm" src={entry.actorAvatarUrl} alt="" width="22" height="22" loading="lazy" decoding="async" />}
         {entry.actorCharacterId
           ? <a class="profile-link" href={`/character/${encodeURIComponent(entry.actorCharacterId)}`}><strong>{entry.actorName}</strong></a>
           : <strong>{entry.actorName}</strong>}
@@ -146,6 +147,7 @@ const badgeByType: Record<string, string> = {
       <div class="activity-header">
         <div class="activity-actors">
           <span class="badge">Helping hand</span>
+          {entry.actorAvatarUrl && <img class="char-avatar char-avatar-sm" src={entry.actorAvatarUrl} alt="" width="22" height="22" loading="lazy" decoding="async" />}
           {entry.authorCharacterId
             ? <a class="profile-link" href={`/character/${encodeURIComponent(entry.authorCharacterId)}`}><strong>{entry.authorName}</strong></a>
             : <strong>{entry.authorName}</strong>}

@@ -167,6 +167,9 @@ const pageUrl = (p: number) => {
           <summary class="roster-summary roster-summary-table roster-table-roster">
             <span class={`roster-cell roster-cell-level ${member.level ? levelQualityClass(member.level) : 'roster-cell-muted'}`}>{member.level ?? '—'}</span>
             <div class="roster-identity">
+              {member.avatarUrl && (
+                <img class="char-avatar" src={member.avatarUrl} alt="" width="28" height="28" loading="lazy" decoding="async" />
+              )}
               <strong class="roster-name">{member.name}</strong>
               {member.className && <span class="roster-meta">{member.className}</span>}
               {member.titles.map(title => <span class="badge">{title}</span>)}

@@ -439,7 +439,15 @@ progress.quality-legendary::-moz-progress-bar { background: #ff9c2a; }
 .bar-fill { height: 100%; }
 .bar-fill-gold { background: linear-gradient(90deg, #a68232, #e5c165); }
 .bar-fill-sapphire { background: linear-gradient(90deg, #3c6e96, #7ac4e0); }
-@media (max-width: 960px) { .treasury-strip, .analytics-grid { grid-template-columns: 1fr; } }
+.char-avatar { width: 28px; height: 28px; border-radius: 4px; object-fit: cover; border: 1px solid #8a7243; background: #14110c; flex: none; }
+.char-avatar-sm { width: 22px; height: 22px; }
+.profile-hero-layout { display: grid; gap: 20px; align-items: start; }
+.profile-hero-with-art { grid-template-columns: minmax(0, 1.35fr) minmax(220px, 320px); }
+.profile-hero-meta { min-width: 0; }
+.profile-portrait-stage { display: grid; place-items: center; min-height: 260px; padding: 12px; border: 1px solid #5c4a30; background: radial-gradient(circle at 50% 42%, #3a301e90, #14110c 74%); overflow: hidden; }
+.profile-render-img { width: 100%; max-height: 360px; object-fit: contain; filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.72)); }
+.profile-avatar-large { width: 140px; height: 140px; border-radius: 6px; object-fit: cover; border: 2px solid #c7a35e; }
+@media (max-width: 960px) { .treasury-strip, .analytics-grid, .profile-hero-with-art { grid-template-columns: 1fr; } }
 .inline-action { display: inline-flex; align-items: center; gap: 8px; }
 .inline-action button { padding: 4px 10px; font-size: 12px; }
 .inline-action .form-message { margin: 0; font-size: 12px; }

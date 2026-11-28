@@ -201,6 +201,21 @@ async function fetchJsonDetailed(url, headers, fetcher) {
     return { ok: false, status: 0, data: null };
   }
 }
+const RENDER_CDN_RE = /^https:\/\/render\.worldofwarcraft\.com\/[A-Za-z0-9/_.-]+\.(jpg|jpeg|png|webp)$/;
+export function extractCharacterMedia(media) {
+  const assets = Array.isArray(media?.assets) ? media.assets : [];
+  const pick = (keys) => {
+    for (const key of keys) {
+      const entry = assets.find(a => a && a.key === key && typeof a.value === 'string' && RENDER_CDN_RE.test(a.value.trim()));
+      if (entry) return entry.value.trim();
+    }
+    return null;
+  };
+  return {
+    avatarUrl: pick(['avatar', 'avatar-sd', 'inset']),
+    renderUrl: pick(['main-raw', 'main-sd-raw', 'main']),
+  };
+}
 async function fetchJson(url, headers, fetcher) {
   const res = await fetchJsonDetailed(url, headers, fetcher);
   return res.data;
@@ -215,10 +230,16 @@ export async function enrichBattleNetCharacters(characters, accessToken, region,
   const candidates = characters.filter(c => (c.level ?? 0) >= 10).slice(0, 25);
   await Promise.all(candidates.map(async (character) => {
     const slug = encodeURIComponent(character.slug || characterSlug(character.name));
-    const [profileRes, profsRes] = await Promise.all([
+    const [profileRes, profsRes, mediaRes] = await Promise.all([
       fetchJsonDetailed(`${base}/profile/wow/character/${slug}?${qs}`, headers, fetcher),
-      fetchJsonDetailed(`${base}/profile/wow/character/${slug}/professions?${qs}`, headers, fetcher)
+      fetchJsonDetailed(`${base}/profile/wow/character/${slug}/professions?${qs}`, headers, fetcher),
+      fetchJsonDetailed(`${base}/profile/wow/character/${slug}/character-media?${qs}`, headers, fetcher)
     ]);
+    if (mediaRes.ok && mediaRes.data) {
+      const mediaUrls = extractCharacterMedia(mediaRes.data);
+      if (mediaUrls.avatarUrl) character.avatarUrl = mediaUrls.avatarUrl;
+      if (mediaUrls.renderUrl) character.renderUrl = mediaUrls.renderUrl;
+    }
     if (!profileRes.ok) {
       character.profileFailed = true;
       hasProfileFailures = true;
@@ -687,20 +708,28 @@ export async function fetchBattleNetGuildProfessions(roster, region, accessToken
     const batch = candidates.slice(i, i + 8);
     const results = await Promise.all(batch.map(async member => {
       const expectedBlizzardId = extractBlizzardIdFromRowId(member.id);
-      if (!expectedBlizzardId) return { member, profs: null, profsComplete: false };
+      if (!expectedBlizzardId) return { member, profs: null, profsComplete: false, avatarUrl: null, renderUrl: null };
       const slug = encodeURIComponent(member.slug || characterSlug(member.name));
-      const profs = await fetchJson(`${base}/profile/wow/character/${slug}/professions?${qs}`, headers, fetcher);
+      const [profs, media] = await Promise.all([
+        fetchJson(`${base}/profile/wow/character/${slug}/professions?${qs}`, headers, fetcher),
+        fetchJson(`${base}/profile/wow/character/${slug}/character-media?${qs}`, headers, fetcher)
+      ]);
+      const mediaCharId = positiveInt(media?.character?.id);
+      const mediaValid = Boolean(media && typeof media === 'object' && mediaCharId === expectedBlizzardId);
+      const mediaUrls = mediaValid ? extractCharacterMedia(media) : { avatarUrl: null, renderUrl: null };
       const hasPrimary = Array.isArray(profs?.primaries);
       const hasSecondary = Array.isArray(profs?.secondaries);
       const respCharId = positiveInt(profs?.character?.id);
       const idMatches = Boolean(respCharId && respCharId === expectedBlizzardId);
       const valid = idMatches && profs && typeof profs === 'object' && (hasPrimary || hasSecondary);
-      if (!valid) return { member, profs: null, profsComplete: false };
+      if (!valid) {
+        return { member, profs: null, profsComplete: false, ...mediaUrls };
+      }
       const parsed = parseBattleNetProfessionsDetailed(profs);
-      return { member, profs: parsed.professions, profsComplete: parsed.complete };
+      return { member, profs: parsed.professions, profsComplete: parsed.complete, ...mediaUrls };
     }));
     for (const r of results) {
-      if (r.profs && (r.profs.length > 0 || r.profsComplete)) fetched.push(r);
+      if ((r.profs && (r.profs.length > 0 || r.profsComplete)) || r.avatarUrl || r.renderUrl) fetched.push(r);
     }
   }
   return fetched;
@@ -719,8 +748,10 @@ export async function applyBattleNetGuildProfessions(db, guildId, fetchedResults
   const fetchObsIso = fetchStartedAt instanceof Date ? fetchStartedAt.toISOString() : now;
   const fetchMs = fetchStartedAt instanceof Date ? fetchStartedAt.getTime() : Date.now();
   const updatedIds = [];
-  for (const { member, profs, profsComplete } of fetchedResults) {
-    if (!profs || (!profs.length && !profsComplete)) continue;
+  for (const { member, profs, profsComplete, avatarUrl, renderUrl } of fetchedResults) {
+    const hasProfs = Boolean(profs && (profs.length || profsComplete));
+    const hasMedia = Boolean(avatarUrl || renderUrl);
+    if (!hasProfs && !hasMedia) continue;
     // Match strictly to the current roster under the guild lock (never create rows for departed members or overwrite ranks)
     const currentRoster = rosterById.get(member.id);
     if (!currentRoster) continue;
@@ -743,6 +774,12 @@ export async function applyBattleNetGuildProfessions(db, guildId, fetchedResults
         professions: []
       };
       state.characters.push(char);
+    }
+    if (avatarUrl) char.avatarUrl = avatarUrl;
+    if (renderUrl) char.renderUrl = renderUrl;
+    if (!hasProfs) {
+      updatedIds.push(char.id);
+      continue;
     }
     const completeObsMs = Date.parse(char.professionsCompleteObservedAt || '') || 0;
     const latestProfObsMs = Math.max(completeObsMs, ...(char.professions ?? []).map(p => Date.parse(p.observedAt || p.updatedAt || '') || 0));
@@ -988,8 +1025,8 @@ export async function finishBattleNet(request, fetcher = fetch, address) {
         await db.query('UPDATE account_characters SET is_main=false WHERE account_id=$1 AND is_main=true', [accountId]);
         for (const character of characterSync.characters) {
           await db.query(
-            `INSERT INTO account_characters(id,account_id,blizzard_id,slug,name,realm,ruleset,region,namespace,level,class_name,race_name,faction,guild_name,guild_slug,guild_id,guild_rank_index,guild_rank,equipped_item_level,average_item_level,last_login_at,is_main,verified,verified_at,updated_at)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,false,true,now(),now())
+            `INSERT INTO account_characters(id,account_id,blizzard_id,slug,name,realm,ruleset,region,namespace,level,class_name,race_name,faction,guild_name,guild_slug,guild_id,guild_rank_index,guild_rank,equipped_item_level,average_item_level,last_login_at,avatar_url,render_url,is_main,verified,verified_at,updated_at)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,false,true,now(),now())
              ON CONFLICT(id) DO UPDATE SET
                account_id=excluded.account_id,
                blizzard_id=excluded.blizzard_id,
@@ -1011,10 +1048,12 @@ export async function finishBattleNet(request, fetcher = fetch, address) {
                equipped_item_level=excluded.equipped_item_level,
                average_item_level=excluded.average_item_level,
                last_login_at=excluded.last_login_at,
+               avatar_url=COALESCE(excluded.avatar_url, account_characters.avatar_url),
+               render_url=COALESCE(excluded.render_url, account_characters.render_url),
                verified=true,
                verified_at=now(),
                updated_at=now()`,
-            [character.id,accountId,character.blizzardId,character.slug,character.name,character.realm,character.ruleset,character.region,character.namespace,character.level,character.className,character.raceName,character.faction,character.guildName,character.guildSlug,character.guildId,character.guildRankIndex,character.guildRank,character.equippedItemLevel,character.averageItemLevel,character.lastLoginAt]
+            [character.id,accountId,character.blizzardId,character.slug,character.name,character.realm,character.ruleset,character.region,character.namespace,character.level,character.className,character.raceName,character.faction,character.guildName,character.guildSlug,character.guildId,character.guildRankIndex,character.guildRank,character.equippedItemLevel,character.averageItemLevel,character.lastLoginAt,character.avatarUrl ?? null,character.renderUrl ?? null]
           );
           if (character.profsChecked) {
             await replaceAccountCharacterProfessions(db, character.id, character.professions ?? [], { complete: Boolean(character.profsComplete) });
