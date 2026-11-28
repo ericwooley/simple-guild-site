@@ -1,0 +1,19 @@
+{
+  "scripts": {
+    "dokku": {
+      "predeploy": "pnpm db:migrate"
+    }
+  },
+  "healthchecks": {
+    "web": [
+      {
+        "type": "startup",
+        "name": "web-http-check",
+        "path": "/",
+        "attempts": 15,
+        "wait": 2,
+        "timeout": 5
+      }
+    ]
+  }
+}

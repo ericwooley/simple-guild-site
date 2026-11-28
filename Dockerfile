@@ -31,6 +31,7 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/migrations ./migrations
 COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/src/server ./src/server
+COPY --from=builder /app/app.json ./app.json
 RUN chown -R node:node /app
 
 USER node

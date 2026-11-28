@@ -5,4 +5,9 @@ export default defineConfig({
   output: 'server',
   adapter: node({ mode: 'standalone' }),
   devToolbar: { enabled: false },
+  security: {
+    allowedDomains: [
+      { protocol: 'https', hostname: 'bandofthehelpinghand.com' },
+    ],
+  },
 });
