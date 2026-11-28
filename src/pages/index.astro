@@ -83,7 +83,6 @@ const homeUrl = (overrides: Record<string, number>, hash = '') => {
 <div class="hero-standard" aria-hidden="true"><div class="standard-ring"></div><GuildCrest large logoUrl={guild?.logoUrl} logoName={guild?.logoName} /></div>
 <span class="hero-corner top-left" aria-hidden="true"></span><span class="hero-corner top-right" aria-hidden="true"></span><span class="hero-corner bottom-left" aria-hidden="true"></span><span class="hero-corner bottom-right" aria-hidden="true"></span></section>
 {account ? <>
-{(motd || guildInfo) && <GuildPanel id="motd" title="Message of the day" icon="notice">{motd && <p class="motd-text">{motd.text}</p>}{guildInfo && <p class="notice">{guildInfo.text}</p>}{motd?.updatedAt && <p class="data-age">Updated <LocalTime value={motd.updatedAt} /> by {motd.updatedBy}</p>}</GuildPanel>}
 {frontMessage && (
   <GuildPanel id="front-message" title={frontMessage.title} icon="notice">
     <div class="news-rich-body" set:html={frontMessage.html}></div>

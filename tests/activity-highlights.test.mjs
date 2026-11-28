@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildActivityHighlights, sanitizeProfilePlug, tokenizePlugText } from '../src/server/activityHighlights.mjs';
+import { buildActivityHighlights, buildGuildChatHighlights, sanitizeProfilePlug, tokenizePlugText } from '../src/server/activityHighlights.mjs';
 
 test('sanitizeProfilePlug normalizes whitespace and enforces 160-char cap', () => {
   assert.equal(sanitizeProfilePlug('  Free bags!\n\tWhisper me  '), 'Free bags! Whisper me');
@@ -65,4 +65,22 @@ test('buildActivityHighlights summarizes helpers, donors, and recent thank-you n
   assert.match(out, /Stranger thanked Lyra Crafter: "Crafted me a bag in Orgrimmar!"/);
   assert.doesNotMatch(out, /Alliance Auction House/);
   assert.doesNotMatch(out, /OldHelper/);
+});
+
+test('buildGuildChatHighlights splits long recaps into <=255-char single-line /g messages', () => {
+  const now = Date.parse('2026-11-28T20:00:00Z');
+  const feed = Array.from({ length: 6 }, (_, i) => ({
+    kind: 'commendation',
+    authorName: `Traveler${i + 1}`,
+    recipients: [{ characterName: `Helper${i + 1}` }],
+    message: `Thank you so much for crafting my gear and running Deadmines with me #${i + 1}!`,
+    createdAt: new Date(now - i * 3600 * 1000).toISOString(),
+  }));
+  const messages = buildGuildChatHighlights(feed, { days: 7, nowMs: now });
+  assert.ok(messages.length >= 2, 'Expected multiple /g chat chunks');
+  for (const msg of messages) {
+    assert.match(msg, /^\/g /);
+    assert.ok(!msg.includes('\n'), 'No newlines allowed in WoW chat');
+    assert.ok(msg.length <= 255, `Chunk exceeded 255 chars: ${msg.length}`);
+  }
 });

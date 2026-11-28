@@ -7,7 +7,7 @@ import CommendationForm from '../components/CommendationForm.astro';
 import ActivityItem from '../components/ActivityItem.astro';
 import Pagination from '../components/Pagination.astro';
 import { getPortalData } from '../server/service.mjs';
-import { buildActivityHighlights } from '../server/activityHighlights.mjs';
+import { buildGuildChatHighlights } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 
 const { account, guild, characters, roster, activityFeed, isGuildMaster } = await getPortalData(Astro.request);
@@ -86,9 +86,10 @@ const rawPage = Number(Astro.url.searchParams.get('page') || '1');
 const page = Number.isSafeInteger(rawPage) && rawPage >= 1 ? Math.min(rawPage, totalPages) : 1;
 const pageEntries = entries.slice((page - 1) * pageSize, page * pageSize);
 const highlightsPeriodLabel = range === 'today' ? 'Today' : range === '7d' ? 'Last 7 days' : range === '30d' ? 'Last 30 days' : range === 'month' ? 'This month' : (fromDate || toDate ? `${fromDate || 'Start'} to ${toDate || 'Now'}` : 'Filtered view');
-const activityHighlightsText = isGuildMaster
-  ? buildActivityHighlights(entries, { guildName: guild?.name || 'Band of the Helping Hand', days: 0, label: highlightsPeriodLabel, formatCopper })
-  : '';
+const activityHighlightMessages = isGuildMaster
+  ? buildGuildChatHighlights(entries, { guildName: guild?.name || 'Band of the Helping Hand', days: 0, label: highlightsPeriodLabel, formatCopper })
+  : [];
+const activityHighlightsText = activityHighlightMessages[0] || '';
 
 const buildUrl = (overrides: Record<string, string | number | null> = {}) => {
   const params = new URLSearchParams();

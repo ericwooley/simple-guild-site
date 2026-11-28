@@ -9,19 +9,18 @@ import Pagination from '../components/Pagination.astro';
 import { getPortalData } from '../server/service.mjs';
 import { stripHtmlText } from '../server/sanitizeHtml.mjs';
 import { rankQualityClass } from '../server/rarity.mjs';
-import { buildActivityHighlights } from '../server/activityHighlights.mjs';
+import { buildGuildChatHighlights } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 const {account, guild, characters, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage} = await getPortalData(Astro.request);
 const siteOrigin = (process.env.APP_ORIGIN || Astro.url.origin).replace(/\/+$/, '');
 const guildDisplayName = guild?.name || 'Band of the Helping Hand';
 const highlightPresets = isGuildMaster ? [
-  { key: '1', label: 'Last 24 hours', text: buildActivityHighlights(activityFeed, { guildName: guildDisplayName, days: 1, formatCopper }) },
-  { key: '7', label: 'Last 7 days', text: buildActivityHighlights(activityFeed, { guildName: guildDisplayName, days: 7, formatCopper }) },
-  { key: '30', label: 'Last 30 days', text: buildActivityHighlights(activityFeed, { guildName: guildDisplayName, days: 30, formatCopper }) },
-  { key: '0', label: 'All time', text: buildActivityHighlights(activityFeed, { guildName: guildDisplayName, days: 0, formatCopper }) },
+  { key: '1', label: 'Last 24 hours', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 1, formatCopper }) },
+  { key: '7', label: 'Last 7 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 7, formatCopper }) },
+  { key: '30', label: 'Last 30 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 30, formatCopper }) },
+  { key: '0', label: 'All time', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 0, formatCopper }) },
 ] : [];
 const defaultHighlight = highlightPresets.find(p => p.key === '7') ?? highlightPresets[0] ?? null;
-const guildLoginCount = siteLogins.filter(u => u.guildRole !== null).length;
 const bankNamesText = designatedBanks.map(b => b.name).join('\n');
 const newsPageSize = 10;
 const newsTotalPages = Math.max(1, Math.ceil(news.length / newsPageSize));
@@ -48,14 +47,27 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
                 type="button"
                 class={`pill${preset.key === defaultHighlight.key ? ' pill-active' : ''}`}
                 data-highlight-preset={preset.key}
-                data-highlight-text={preset.text}
+                data-highlight-messages={JSON.stringify(preset.messages)}
                 aria-pressed={preset.key === defaultHighlight.key ? 'true' : 'false'}
               >{preset.label}</button>
             ))}
           </div>
-          <button type="button" class="arcane-btn" data-copy-text={defaultHighlight.text} data-highlights-copy>Copy highlights</button>
+          <span class="roster-meta">Formatted for WoW /g chat (≤ 255 chars each)</span>
         </div>
-        <pre class="macro-code highlights-preview" data-highlights-preview>{defaultHighlight.text}</pre>
+        <div class="macro-list" data-highlights-list>
+          {defaultHighlight.messages.map((msg, idx) => (
+            <article class="macro-item">
+              <div class="macro-item-header">
+                <strong>{defaultHighlight.messages.length > 1 ? `Guild chat part ${idx + 1} of ${defaultHighlight.messages.length}` : 'Guild chat update'}</strong>
+                <div class="row-actions">
+                  <span class="roster-meta">{msg.length} / 255</span>
+                  <button type="button" class="btn-subtle" data-copy-text={msg}>Copy</button>
+                </div>
+              </div>
+              <pre class="macro-code">{msg}</pre>
+            </article>
+          ))}
+        </div>
       </div>
     )}
   </GuildPanel>

@@ -90,9 +90,9 @@ main { width: min(1280px, calc(100% - 80px)); margin: 40px auto 60px; }
 .guild-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px; margin-top: 24px; }
 .guild-panel { padding: 26px 30px; min-width: 0; scroll-margin-top: 16px; }
 .guild-panel.arcane-card-highlight { border: 1px solid #53452e; background: linear-gradient(135deg, #2b261cdd, #191712ef); box-shadow: inset 0 0 0 4px #17140f70, 0 5px 20px #0002; }
-.panel-heading { display: flex; align-items: center; gap: 12px; color: #d6ba79; }
-.panel-heading h2 { font-size: 21px; font-weight: 400; line-height: 1.4; white-space: nowrap; }
-.heading-rule { height: 1px; flex: 1; margin-left: 8px; background: linear-gradient(90deg, #685433, transparent); }
+.panel-heading { display: flex; align-items: center; gap: 12px; color: #d6ba79; min-width: 0; }
+.panel-heading h2 { font-size: 21px; font-weight: 400; line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
+.heading-rule { height: 1px; flex: 1 1 24px; min-width: 16px; margin-left: 8px; background: linear-gradient(90deg, #685433, transparent); }
 .empty-state { display: grid; place-items: center; align-content: center; gap: 19px; min-height: 204px; text-align: center; }
 .empty-icon { display: grid; place-items: center; width: 72px; height: 72px; color: #bba674; background: radial-gradient(circle, #a48a4520, transparent 70%); }
 .empty-state p { color: #bdb19a; font: 400 15px/1.6 system-ui, sans-serif; }

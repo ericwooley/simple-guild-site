@@ -313,14 +313,48 @@
     });
   });
   document.querySelectorAll<HTMLElement>('[data-highlights-picker]').forEach((root) => {
-    const preview = root.querySelector<HTMLElement>('[data-highlights-preview]');
-    const copyBtn = root.querySelector<HTMLButtonElement>('[data-highlights-copy]');
+    const listEl = root.querySelector<HTMLElement>('[data-highlights-list]');
     const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-highlight-preset]')];
+    const renderMessages = (messages: string[]) => {
+      if (!listEl) return;
+      listEl.innerHTML = '';
+      messages.forEach((msg, idx) => {
+        const article = document.createElement('article');
+        article.className = 'macro-item';
+        const header = document.createElement('div');
+        header.className = 'macro-item-header';
+        const title = document.createElement('strong');
+        title.textContent = messages.length > 1 ? `Guild chat part ${idx + 1} of ${messages.length}` : 'Guild chat update';
+        const actions = document.createElement('div');
+        actions.className = 'row-actions';
+        const counter = document.createElement('span');
+        counter.className = 'roster-meta';
+        counter.textContent = `${msg.length} / 255`;
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn-subtle';
+        copyBtn.textContent = 'Copy';
+        copyBtn.addEventListener('click', async () => {
+          const copied = await copyTextToClipboard(msg);
+          setTempButtonLabel(copyBtn, copied ? 'Copied!' : 'Copy failed', 'Copy', 1800);
+        });
+        actions.append(counter, copyBtn);
+        header.append(title, actions);
+        const pre = document.createElement('pre');
+        pre.className = 'macro-code';
+        pre.textContent = msg;
+        article.append(header, pre);
+        listEl.appendChild(article);
+      });
+    };
     buttons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        const text = btn.dataset.highlightText || '';
-        if (preview) preview.textContent = text;
-        if (copyBtn) copyBtn.dataset.copyText = text;
+        let messages: string[] = [];
+        try {
+          const parsed = JSON.parse(btn.dataset.highlightMessages || '[]');
+          if (Array.isArray(parsed)) messages = parsed.map(String);
+        } catch {}
+        renderMessages(messages);
         buttons.forEach((b) => {
           const active = b === btn;
           b.classList.toggle('pill-active', active);

@@ -156,3 +156,141 @@ export function buildActivityHighlights(activityFeed, {
 
   return lines.join('\n');
 }
+
+function packGuildChatMessages(segments, { prefix = '/g ', maxLen = 250 } = {}) {
+  const safeLimit = Math.min(255, Math.max(80, Number(maxLen) || 250));
+  const cleanSegments = (segments || [])
+    .map(s => String(s || '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  if (!cleanSegments.length) return [];
+
+  // Reserve room for optional "(N/M) " part marker when split into multiple messages.
+  const reservePartTag = 8;
+  const bodyLimit = safeLimit - prefix.length - reservePartTag;
+  const rawChunks = [];
+  let current = '';
+
+  const pushSegment = (seg) => {
+    let text = seg;
+    if (text.length > bodyLimit) {
+      text = `${text.slice(0, Math.max(10, bodyLimit - 3)).trim()}...`;
+    }
+    if (!current) {
+      current = text;
+      return;
+    }
+    const sep = ' | ';
+    if (current.length + sep.length + text.length <= bodyLimit) {
+      current = `${current}${sep}${text}`;
+    } else {
+      rawChunks.push(current);
+      current = text;
+    }
+  };
+
+  for (const seg of cleanSegments) pushSegment(seg);
+  if (current) rawChunks.push(current);
+
+  if (rawChunks.length === 1) {
+    const single = `${prefix}${rawChunks[0]}`;
+    return [single.length <= 255 ? single : `${single.slice(0, 252)}...`];
+  }
+  return rawChunks.map((chunk, idx) => {
+    const line = `${prefix}(${idx + 1}/${rawChunks.length}) ${chunk}`;
+    return line.length <= 255 ? line : `${line.slice(0, 252)}...`;
+  });
+}
+
+export function buildGuildChatHighlights(activityFeed, {
+  guildName = 'Band of the Helping Hand',
+  days = 7,
+  label = null,
+  nowMs = Date.now(),
+  formatCopper = (v) => `${Number(v || 0)}c`,
+  maxLen = 250,
+} = {}) {
+  const cutoffMs = days > 0 ? nowMs - days * 86400 * 1000 : 0;
+  const shortPeriod = label || (days === 1 ? '24h' : days > 0 ? `${days}d` : 'All-time');
+
+  const filtered = (activityFeed || []).filter(entry => {
+    if (!entry) return false;
+    if (entry.kind !== 'commendation' && entry.kind !== 'donation') return false;
+    if (entry.kind === 'donation') {
+      const actor = String(entry.actorName || '').trim().toLowerCase();
+      if (!actor || SYSTEM_MAILERS.has(actor)) return false;
+    }
+    if (cutoffMs > 0) {
+      const ts = Date.parse(entry.createdAt || '');
+      if (Number.isNaN(ts) || ts < cutoffMs) return false;
+    }
+    return true;
+  });
+
+  const commendations = filtered.filter(e => e.kind === 'commendation');
+  const donations = filtered.filter(e => e.kind === 'donation');
+
+  if (!commendations.length && !donations.length) {
+    return packGuildChatMessages(
+      [`[${shortPeriod} Recap] No thank-you notes or bank donations recorded yet.`],
+      { maxLen }
+    );
+  }
+
+  const helperCounts = new Map();
+  for (const c of commendations) {
+    const recipients = c.recipients?.length ? c.recipients : [{ characterName: c.characterName }];
+    for (const r of recipients) {
+      const name = String(r.characterName || '').trim();
+      if (!name) continue;
+      helperCounts.set(name, (helperCounts.get(name) ?? 0) + 1);
+    }
+  }
+  const topHelpers = [...helperCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5);
+
+  const donorTotals = new Map();
+  let totalDonatedCopper = 0;
+  for (const d of donations) {
+    const name = String(d.actorName || '').trim();
+    const copper = Number(d.totalVendorCopper ?? d.moneyCopper ?? 0) || 0;
+    totalDonatedCopper += copper;
+    if (!name) continue;
+    const prev = donorTotals.get(name) ?? { copper: 0, count: 0 };
+    prev.copper += copper;
+    prev.count += 1;
+    donorTotals.set(name, prev);
+  }
+  const topDonors = [...donorTotals.entries()]
+    .sort((a, b) => b[1].copper - a[1].copper || b[1].count - a[1].count || a[0].localeCompare(b[0]))
+    .slice(0, 5);
+
+  const segments = [];
+  const summaryParts = [];
+  if (commendations.length) summaryParts.push(`${commendations.length} ${commendations.length === 1 ? 'thank-you' : 'thank-yous'}`);
+  if (donations.length) {
+    const val = totalDonatedCopper > 0 ? ` (${formatCopper(totalDonatedCopper)})` : '';
+    summaryParts.push(`${donations.length} ${donations.length === 1 ? 'donation' : 'donations'}${val}`);
+  }
+  segments.push(`[${shortPeriod} Recap] ${summaryParts.join(' & ')}!`);
+
+  if (topHelpers.length) {
+    segments.push(`Top helpers: ${topHelpers.map(([n, cnt]) => `${n} (${cnt})`).join(', ')}`);
+  }
+  if (topDonors.length) {
+    segments.push(`Top donors: ${topDonors.map(([n, st]) => `${n} (${st.copper > 0 ? formatCopper(st.copper) : `${st.count}x`})`).join(', ')}`);
+  }
+  for (const c of commendations.slice(0, 6)) {
+    const recipients = (c.recipients?.length ? c.recipients : [{ characterName: c.characterName }])
+      .map(r => r.characterName)
+      .filter(Boolean);
+    const recStr = recipients.length > 1
+      ? `${recipients.slice(0, -1).join(', ')} & ${recipients[recipients.length - 1]}`
+      : (recipients[0] || 'a guildmate');
+    const cleanMsg = String(c.message || '').replace(/\s+/g, ' ').trim();
+    const snippet = cleanMsg.length > 90 ? `${cleanMsg.slice(0, 87)}...` : cleanMsg;
+    segments.push(`${c.authorName} -> ${recStr}: "${snippet}"`);
+  }
+
+  return packGuildChatMessages(segments, { maxLen });
+}

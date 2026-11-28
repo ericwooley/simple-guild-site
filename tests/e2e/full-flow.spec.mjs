@@ -376,7 +376,7 @@ test.describe.serial('Full E2E Guild Flow (Mock Battle.net + Real Postgres + Rea
 
     // GM sets a front page message, checks Activity highlights & Site logins on /guild-master
     await gmPage.goto(`${BASE_URL}/guild-master`);
-    await expect(gmPage.locator('#activity-highlights [data-highlights-preview]')).toBeVisible();
+    await expect(gmPage.locator('#activity-highlights [data-highlights-list] .macro-code').first()).toContainText('/g ');
     await expect(gmPage.locator('#site-logins .roster-list[data-sortable-table]')).toBeVisible();
     await gmPage.locator('#front-message input[name="title"]').fill('Welcome Heroes');
     await gmPage.locator('#front-message .wysiwyg-surface').click();
