@@ -246,7 +246,7 @@ export async function getGuildFeedbackData(request, slugOrId) {
   }));
   const unreadNotificationCount = unreadRes.rows[0]?.count ?? 0;
   const isGuildMaster = gmRes.rows[0]?.role === 'owner'
-    || ownCharsRows.some(c => c.guildSlug === guild.slug && Number(c.guildRankIndex) === 0);
+    || ownCharsRows.some(c => c.guildSlug === guild.slug && c.guildRankIndex !== null && c.guildRankIndex !== undefined && Number(c.guildRankIndex) === 0);
   const ownIds = new Set(ownCharsRows.map(c => c.id));
   const ownNames = new Set(ownCharsRows.map(c => normalize(c.name)));
   const byNorm = new Map();
@@ -309,6 +309,9 @@ function maybeScheduleGuildBackgroundRefresh(guild, roster) {
         const token = await getBattleNetClientToken();
         const fetched = await fetchBattleNetGuildProfessions(roster, guild.region, token);
         const count = await transaction(db => applyBattleNetGuildProfessions(db, guild.id, fetched, startedAt));
+        if (count === 0 && roster.length > 0) {
+          guildProfNextCheckAt.set(guild.id, Date.now() + AUTO_REFRESH_ERROR_BACKOFF_MS);
+        }
         console.log(`[auto-refresh] Updated professions for ${count} characters in ${guild.name}.`);
       } catch (err) {
         console.error(`[auto-refresh] Guild professions refresh failed for ${guild.id}:`, err instanceof Error ? err.message : err);
@@ -612,7 +615,11 @@ export async function getPortalData(request) {
     };
   });
   const plugRows = (await getPool().query(
-    `SELECT id, profile_plug AS "profilePlug" FROM accounts WHERE profile_plug IS NOT NULL AND btrim(profile_plug) <> ''`
+    `SELECT a.id, a.profile_plug AS "profilePlug"
+     FROM accounts a
+     JOIN memberships m ON m.account_id = a.id AND m.guild_id = $1 AND m.active = true
+     WHERE a.profile_plug IS NOT NULL AND btrim(a.profile_plug) <> ''`,
+    [guild.id]
   )).rows;
   const plugByAccountId = new Map(plugRows.map(r => [r.id, r.profilePlug]));
   const membersByAccount = new Map();
@@ -783,11 +790,11 @@ export async function getPortalData(request) {
               count(s.id_hash) FILTER (WHERE s.expires_at > now())::int AS "activeSessions",
               count(s.id_hash)::int AS "totalSessions"
        FROM accounts a
-       LEFT JOIN memberships m ON m.account_id = a.id AND m.guild_id = $1 AND m.active = true
+       INNER JOIN memberships m ON m.account_id = a.id AND m.guild_id = $1 AND m.active = true
        LEFT JOIN sessions s ON s.account_id = a.id
        WHERE a.test_account = false OR a.id = $2
        GROUP BY a.id, m.role, m.primary_character_id
-       ORDER BY COALESCE(a.last_seen_at, a.last_sign_in_at, a.characters_synced_at, a.terms_agreed_at) DESC NULLS LAST, a.battle_tag ASC`,
+       ORDER BY COALESCE(a.last_seen_at, a.last_sign_in_at, a.terms_agreed_at) DESC NULLS LAST, a.battle_tag ASC`,
       [guild.id, identity.id]
     )).rows;
     output.siteLogins = loginRows.map(row => {
@@ -796,12 +803,12 @@ export async function getPortalData(request) {
         ?? [...peers].sort((a, b) => (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name))[0]
         ?? null;
       const toIso = (v) => (v instanceof Date ? v.toISOString() : (v ?? null));
-      const fallbackSignIn = row.lastSignInAt ?? row.charactersSyncedAt ?? row.firstSignInAt;
+      const signInAt = row.lastSignInAt ?? row.firstSignInAt ?? null;
       return {
         id: row.id,
         battleTag: row.battleTag,
         testAccount: Boolean(row.testAccount),
-        guildRole: row.guildRole ?? (peers.length > 0 ? 'member' : null),
+        guildRole: row.guildRole ?? 'member',
         primaryCharacterId: primaryPeer?.id ?? null,
         primaryCharacterName: primaryPeer?.name ?? null,
         guildRank: primaryPeer?.guildRank ?? null,
@@ -811,9 +818,9 @@ export async function getPortalData(request) {
         emailVerified: Boolean(row.emailVerified),
         activeSessions: Number(row.activeSessions ?? 0),
         totalSessions: Number(row.totalSessions ?? 0),
-        createdAt: toIso(row.firstSignInAt ?? row.charactersSyncedAt),
-        lastSignInAt: toIso(fallbackSignIn),
-        lastSeenAt: toIso(row.lastSeenAt ?? fallbackSignIn),
+        createdAt: toIso(row.firstSignInAt),
+        lastSignInAt: toIso(signInAt),
+        lastSeenAt: toIso(row.lastSeenAt ?? signInAt),
         charactersSyncedAt: toIso(row.charactersSyncedAt),
       };
     });
@@ -954,18 +961,24 @@ export async function handleAction(request, address) {
     const db = getPool();
     const acct = await getIdentity(request, db);
     need(acct, 'Sign in before using this action.', 401);
+    const activeGuildId = acct.guildId || (await db.query(
+      `SELECT guild_id AS "guildId" FROM memberships WHERE account_id=$1 AND active=true ORDER BY guild_id LIMIT 1`,
+      [acct.id]
+    )).rows[0]?.guildId || null;
+    need(activeGuildId, 'Only verified guild members can create review links.', 403);
     const characterId = typeof body.characterId === 'string' ? body.characterId.trim() : '';
     need(characterId.length > 0 && characterId.length <= 120, 'Choose a valid character.', 400);
+    const activeGuildSlug = activeGuildId.startsWith('bnet:') ? activeGuildId.split(':').slice(2).join(':') : null;
     const exists = (await db.query(
-      `SELECT 1 FROM guild_characters WHERE id=$1 AND active=true
+      `SELECT 1 FROM guild_characters WHERE guild_id=$2 AND id=$1 AND active=true
        UNION ALL
-       SELECT 1 FROM guild_roster_members WHERE id=$1
+       SELECT 1 FROM guild_roster_members WHERE guild_id=$2 AND id=$1
        UNION ALL
-       SELECT 1 FROM account_characters WHERE id=$1 AND verified=true
+       SELECT 1 FROM account_characters WHERE account_id=$3 AND id=$1 AND verified=true AND ($4::text IS NULL OR guild_slug=$4)
        LIMIT 1`,
-      [characterId]
+      [characterId, activeGuildId, acct.id, activeGuildSlug]
     )).rowCount > 0;
-    need(exists, 'Character not found.', 404);
+    need(exists, 'Character not found in your guild.', 404);
     const result = await getOrCreateFeedbackShortUrl(db, { origin, characterId });
     return { ok: true, ...result };
   }

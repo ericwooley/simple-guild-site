@@ -401,31 +401,12 @@ func (a *App) InstallUpdate() (BridgeStatus, error) {
 		a.mu.Unlock()
 		return st, nil
 	}
+	a.update.Installing = true
+	a.update.LastError = ""
 	assetURL := a.update.AssetURL
 	assetName := a.update.AssetName
 	checksumURL := a.update.ChecksumURL
 	ctx := a.ctx
-	a.mu.Unlock()
-
-	if assetURL == "" {
-		// Try refreshing release info first.
-		st, err := a.CheckForUpdates()
-		if err != nil {
-			return st, err
-		}
-		a.mu.Lock()
-		assetURL = a.update.AssetURL
-		assetName = a.update.AssetName
-		checksumURL = a.update.ChecksumURL
-		a.mu.Unlock()
-		if assetURL == "" {
-			return st, errors.New("no macOS DMG update asset found in the latest release")
-		}
-	}
-
-	a.mu.Lock()
-	a.update.Installing = true
-	a.update.LastError = ""
 	st := a.statusLocked()
 	a.mu.Unlock()
 	a.emitStatus(st)
@@ -438,6 +419,26 @@ func (a *App) InstallUpdate() (BridgeStatus, error) {
 		a.mu.Unlock()
 		a.emitStatus(s)
 		return s, err
+	}
+
+	if assetURL == "" {
+		// Try refreshing release info first.
+		checked, err := a.CheckForUpdates()
+		if err != nil {
+			return fail(err)
+		}
+		a.mu.Lock()
+		assetURL = a.update.AssetURL
+		assetName = a.update.AssetName
+		checksumURL = a.update.ChecksumURL
+		a.mu.Unlock()
+		if assetURL == "" {
+			_ = checked
+			return fail(errors.New("no macOS DMG update asset found in the latest release"))
+		}
+	}
+	if checksumURL == "" {
+		return fail(errors.New("update release is missing SHA256SUMS.txt checksum verification"))
 	}
 
 	tmpDir, err := os.MkdirTemp("", "helpinghand-update-*")

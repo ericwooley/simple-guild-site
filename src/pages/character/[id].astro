@@ -146,10 +146,10 @@ const profileReviewLink = profile && guild
           </div>
         )}
       </dl>
-      {isOwnCharacter && (
+      {isOwnCharacter && guild && account?.role && (
         <div style="margin-top: 16px;">
           <ActionForm action="save-profile-plug" label="Save plug" class="stacked-form">
-            <label>Profile plug (shown on your profile &amp; activity)<input name="plug" type="text" maxlength="160" value={account?.profilePlug || ''} placeholder="e.g., Free 10-slot bags & Leatherworking crafts — whisper me anytime!" /></label>
+            <label>Profile plug (guild members only — shown on your profile &amp; activity)<input name="plug" type="text" maxlength="160" value={account?.profilePlug || ''} placeholder="e.g., Free 10-slot bags & Leatherworking crafts — whisper me anytime!" /></label>
           </ActionForm>
         </div>
       )}

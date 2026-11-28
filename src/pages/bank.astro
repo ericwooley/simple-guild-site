@@ -291,21 +291,37 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
                 ))}
               </div>
               <div class="bank-item-action-col">
-                {item.banks.some(b => !b.viewOnly) && eligible.length ? (
-                  <button
-                    type="button"
-                    class="arcane-btn"
-                    data-open-request-modal
-                    data-item-key={item.itemKey}
-                    data-item-name={item.name}
-                    data-item-quality={qualityClass(item.qualityName)}
-                    data-item-max={String(item.count)}
-                    data-item-banks={item.banks.filter(b => !b.viewOnly).map(b => `${b.sourceLabel} (${b.count})`).join(', ')}
-                    data-item-price={item.ahPriceFormatted || item.vendorPriceFormatted || ''}
-                  >
-                    Request item
-                  </button>
-                ) : <p class="notice">{eligible.length ? 'This stock is view only.' : 'Requests require a verified guild character.'}</p>}
+                {(() => {
+                  const requestableBanks = item.banks.filter(b => !b.viewOnly);
+                  const requestableCount = requestableBanks.reduce((sum, b) => sum + (Number(b.count) || 0), 0);
+                  const reservedCount = requests
+                    .filter(r => r.itemKey === item.itemKey && (r.status === 'pending' || r.status === 'approved'))
+                    .reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
+                  const availableStock = Math.max(0, requestableCount - reservedCount);
+                  if (requestableBanks.length > 0 && eligible.length && availableStock > 0) {
+                    return (
+                      <button
+                        type="button"
+                        class="arcane-btn"
+                        data-open-request-modal
+                        data-item-key={item.itemKey}
+                        data-item-name={item.name}
+                        data-item-quality={qualityClass(item.qualityName)}
+                        data-item-max={String(availableStock)}
+                        data-item-banks={requestableBanks.map(b => `${b.sourceLabel} (${b.count})`).join(', ')}
+                        data-item-price={item.ahPriceFormatted || item.vendorPriceFormatted || ''}
+                      >
+                        Request item
+                      </button>
+                    );
+                  }
+                  const msg = !eligible.length
+                    ? 'Requests require a verified guild character.'
+                    : requestableBanks.length === 0
+                      ? 'This stock is view only.'
+                      : 'All requestable stock is currently reserved.';
+                  return <p class="notice">{msg}</p>;
+                })()}
               </div>
             </div>
           </details>

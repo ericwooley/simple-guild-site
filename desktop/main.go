@@ -68,13 +68,23 @@ func buildReverseProxy(target *url.URL, app *App) *httputil.ReverseProxy {
 		originalDirector(req)
 		req.Host = target.Host
 		req.Header.Del("Accept-Encoding")
-		if c, err := req.Cookie("hh_session"); err == nil && c.Value != "" {
-			app.setSessionCookie(c.Value)
-		} else if sess := app.sessionCookie(); sess != "" {
+		// Strip any stale WebView hh_session cookie so the native persisted session is authoritative.
+		existingCookies := req.Cookies()
+		req.Header.Del("Cookie")
+		for _, c := range existingCookies {
+			if c.Name != "hh_session" {
+				req.AddCookie(c)
+			}
+		}
+		if sess := app.sessionCookie(); sess != "" {
 			req.AddCookie(&http.Cookie{Name: "hh_session", Value: sess})
 		}
-		if req.Header.Get("Origin") != "" || (req.Method != http.MethodGet && req.Method != http.MethodHead && req.Method != http.MethodOptions) {
-			req.Header.Set("Origin", target.Scheme+"://"+target.Host)
+		// Only rewrite Origin for verified local Wails WebView requests (never mask a foreign Origin).
+		incomingOrigin := req.Header.Get("Origin")
+		expectedOrigin := target.Scheme + "://" + target.Host
+		isLocalWebViewOrigin := incomingOrigin == "" || strings.HasPrefix(incomingOrigin, "wails://") || incomingOrigin == expectedOrigin
+		if isLocalWebViewOrigin && (incomingOrigin != "" || (req.Method != http.MethodGet && req.Method != http.MethodHead && req.Method != http.MethodOptions)) {
+			req.Header.Set("Origin", expectedOrigin)
 		}
 		if ref := req.Header.Get("Referer"); ref != "" {
 			if parsed, err := url.Parse(ref); err == nil {

@@ -58,11 +58,14 @@ export async function getIdentity(request, db = getPool()) {
   if (!identity) return null;
   if (identity.testAccount && !localMode(request)) return null;
   if (identity.sessionExpiresAt instanceof Date && identity.sessionExpiresAt.getTime() - Date.now() < SESSION_RENEW_THRESHOLD_MS) {
-    db.query('UPDATE sessions SET expires_at=$2 WHERE id_hash=$1', [idHash, new Date(Date.now() + SESSION_TTL_SECONDS * 1000)]).catch(() => {});
+    getPool().query('UPDATE sessions SET expires_at=$2 WHERE id_hash=$1 AND expires_at>now()', [idHash, new Date(Date.now() + SESSION_TTL_SECONDS * 1000)]).catch(() => {});
   }
   const lastSeenMs = identity.lastSeenAt instanceof Date ? identity.lastSeenAt.getTime() : 0;
   if (!lastSeenMs || Date.now() - lastSeenMs > 5 * 60 * 1000) {
-    db.query('UPDATE accounts SET last_seen_at=now() WHERE id=$1', [identity.id]).catch(() => {});
+    getPool().query(
+      `UPDATE accounts SET last_seen_at=now() WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at < now() - interval '5 minutes')`,
+      [identity.id]
+    ).catch(() => {});
   }
   delete identity.sessionExpiresAt;
   return identity;

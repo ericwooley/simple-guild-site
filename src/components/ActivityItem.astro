@@ -70,8 +70,11 @@ const badgeByType: Record<string, string> = {
         ))}
         {extraItems.length > 0 && (
           <details class="donation-rollup-more">
-            <summary class="prof-chip prof-chip-more">+{extraItems.length} more</summary>
-            <div class="donation-rollup-items">
+            <summary class="prof-chip prof-chip-more">
+              <span class="more-closed">+{extraItems.length} more</span>
+              <span class="more-open">Show fewer</span>
+            </summary>
+            <div class="donation-rollup-items donation-rollup-extra">
               {extraItems.map((item: { itemName: string; quantity: number }) => (
                 <span class="prof-chip">{item.itemName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</span>
               ))}

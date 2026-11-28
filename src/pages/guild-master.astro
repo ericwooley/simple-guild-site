@@ -62,11 +62,7 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
 
   <GuildPanel id="site-logins" title="Site logins" icon="users">
     <div class="row-actions" style="justify-content: flex-start; margin-bottom: 12px;">
-      <span class="badge">{siteLogins.length} {siteLogins.length === 1 ? 'account' : 'accounts'} signed in</span>
-      <span class="badge">{guildLoginCount} guild {guildLoginCount === 1 ? 'member' : 'members'}</span>
-      {siteLogins.length > guildLoginCount && (
-        <span class="badge">{siteLogins.length - guildLoginCount} {siteLogins.length - guildLoginCount === 1 ? 'visitor' : 'visitors'}</span>
-      )}
+      <span class="badge">{siteLogins.length} guild {siteLogins.length === 1 ? 'member' : 'members'} signed in</span>
     </div>
     {siteLogins.length > 0 ? (
       <div class="roster-list" data-sortable-table>
@@ -85,8 +81,8 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
               class="roster-row"
               data-s-name={displayName}
               data-s0={displayName}
-              data-s1={String(lastSeenMs)}
-              data-s2={String(lastSignInMs)}
+              data-s1={lastSeenMs > 0 ? String(lastSeenMs) : ''}
+              data-s2={lastSignInMs > 0 ? String(lastSignInMs) : ''}
               data-s3={String(user.activeSessions)}
             >
               <summary class="roster-summary roster-summary-table roster-table-4col">
@@ -96,12 +92,12 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
                   {user.guildRank ? (
                     <span class={`badge ${rankQualityClass(user.guildRankIndex)}`}>{user.guildRank}</span>
                   ) : (
-                    <span class="badge">{user.guildRole ? 'Guild member' : 'Visitor'}</span>
+                    <span class="badge">Guild member</span>
                   )}
                 </div>
-                <span class="roster-cell roster-cell-muted"><LocalTime value={user.lastSeenAt} fallback="Never" /></span>
-                <span class="roster-cell roster-cell-muted"><LocalTime value={user.lastSignInAt} fallback="Never" /></span>
-                <span class="roster-cell">{user.activeSessions} active</span>
+                <span class="roster-cell roster-cell-muted" data-mobile-label="Last seen"><LocalTime value={user.lastSeenAt} fallback="Never" /></span>
+                <span class="roster-cell roster-cell-muted" data-mobile-label="Last sign-in"><LocalTime value={user.lastSignInAt} fallback="Never" /></span>
+                <span class="roster-cell" data-mobile-label="Sessions">{user.activeSessions} active</span>
               </summary>
               <div class="roster-details roster-details-single">
                 <dl>

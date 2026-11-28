@@ -19,7 +19,12 @@ export function buildReviewMacro(guildName, url) {
   const name = String(guildName || 'Band of the Helping Hand').trim();
   const link = String(url || '').trim();
   if (!link) return '';
-  return `/s Glad to lend a hand, traveler! If my aid served you well, I'd be honored by a kind word in the ${name} ledger: ${link}`;
+  const full = `/s Glad to lend a hand, traveler! If my aid served you well, I'd be honored by a kind word in the ${name} ledger: ${link}`;
+  if (full.length <= 255) return full;
+  const compact = `/s Glad to lend a hand, traveler! Leave a kind word in our guild ledger: ${link}`;
+  if (compact.length <= 255) return compact;
+  const minimal = `/s Glad to help! Review: ${link}`;
+  return minimal.length <= 255 ? minimal : `/s ${link}`.slice(0, 255);
 }
 
 export function matchesFeedbackTarget(member, forParam) {
