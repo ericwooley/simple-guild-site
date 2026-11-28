@@ -9,7 +9,12 @@ export function localMode(request, address) {
 }
 export function secureTransport(request) {
   const url = new URL(request.url);
-  if (url.protocol !== 'https:' && !(process.env.NODE_ENV !== 'production' && isLoopback(url.hostname))) throw new InputError('Use HTTPS for account and sync access.',403);
+  const forwardedProto = process.env.TRUST_PROXY === '1'
+    ? (request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() || '')
+    : '';
+  if (url.protocol !== 'https:' && forwardedProto !== 'https' && !(process.env.NODE_ENV !== 'production' && isLoopback(url.hostname))) {
+    throw new InputError('Use HTTPS for account and sync access.',403);
+  }
 }
 export function requireOrigin(request) {
   secureTransport(request);
@@ -40,7 +45,9 @@ export function cookies(request) {
 const SESSION_TTL_SECONDS = 30 * 86400;
 const SESSION_RENEW_THRESHOLD_MS = 15 * 86400 * 1000;
 export function sessionCookie(value, request, maxAge = SESSION_TTL_SECONDS) {
-  return `hh_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(request.url).protocol === 'https:' ? '; Secure' : ''}`;
+  const isHttps = new URL(request.url).protocol === 'https:'
+    || (process.env.TRUST_PROXY === '1' && request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https');
+  return `hh_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps ? '; Secure' : ''}`;
 }
 export async function createSession(db, accountId, now = new Date()) {
   const id = opaque();

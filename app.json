@@ -9,7 +9,7 @@
       {
         "type": "startup",
         "name": "web-http-check",
-        "path": "/",
+        "path": "/api/health",
         "attempts": 15,
         "wait": 2,
         "timeout": 5
