@@ -306,7 +306,7 @@ progress::-webkit-progress-value { background: #caa85e; }
 .roster-summary-table { display: grid; grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(72px, 0.55fr)) repeat(2, minmax(130px, 1fr)); gap: 12px; align-items: center; }
 .roster-table-header.roster-table-3col, .roster-summary-table.roster-table-3col { grid-template-columns: minmax(220px, 2.2fr) minmax(140px, 1.1fr) minmax(90px, 0.7fr); }
 .roster-table-header.roster-table-4col, .roster-summary-table.roster-table-4col { grid-template-columns: minmax(200px, 2fr) minmax(95px, 0.7fr) minmax(145px, 1fr) minmax(145px, 1fr); }
-.roster-table-header.roster-table-bank, .roster-summary-table.roster-table-bank { grid-template-columns: minmax(210px, 2fr) minmax(160px, 1.4fr) 52px minmax(140px, 1fr) 72px; }
+.roster-table-header.roster-table-bank, .roster-summary-table.roster-table-bank { grid-template-columns: minmax(200px, 1.8fr) minmax(130px, 1.1fr) 48px minmax(140px, 1.1fr) minmax(130px, 1fr) 68px; }
 .roster-table-header.roster-table-5col, .roster-summary-table.roster-table-5col { grid-template-columns: minmax(175px, 1.25fr) minmax(105px, 0.75fr) minmax(145px, 1.05fr) minmax(200px, 1.8fr) minmax(95px, 0.7fr); }
 .roster-table-header.roster-table-requests, .roster-summary-table.roster-table-requests { grid-template-columns: minmax(200px, 2fr) 56px minmax(150px, 1.2fr) minmax(95px, 0.75fr) minmax(145px, 1fr); }
 .roster-table-header.roster-table-requests-owner, .roster-summary-table.roster-table-requests-owner { grid-template-columns: minmax(180px, 1.8fr) 52px minmax(140px, 1.1fr) minmax(90px, 0.7fr) minmax(135px, 0.95fr) minmax(170px, 1.1fr); }
@@ -418,6 +418,28 @@ progress.quality-legendary::-moz-progress-bar { background: #ff9c2a; }
 .highlights-box { display: grid; gap: 12px; }
 .highlights-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .highlights-preview { max-height: 360px; overflow-y: auto; }
+.treasury-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.treasury-stat { padding: 14px 18px; border: 1px solid #5c4a30; background: linear-gradient(135deg, #272219dd, #171510ef); display: grid; gap: 4px; }
+.treasury-label { color: #ad9e84; font: 600 12px/1.3 system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; }
+.treasury-value { font: 500 22px/1.2 Georgia, serif; }
+.analytics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.chart-wrap { display: grid; gap: 10px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 14px; font: 400 12.5px/1.3 system-ui, sans-serif; color: #cfc2a6; }
+.chart-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.chart-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+.swatch-gold { background: #e5c165; }
+.swatch-emerald { background: #6cc48c; }
+.swatch-crimson { background: #c9685b; }
+.arcane-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart-axis-text { fill: #ad9e84; font: 400 11px/1 system-ui, sans-serif; }
+.bar-breakdown { display: grid; gap: 12px; }
+.bar-breakdown-row { display: grid; gap: 5px; }
+.bar-breakdown-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font: 400 13px/1.3 system-ui, sans-serif; color: #e5d8bc; }
+.bar-track { height: 10px; background: #14110c; border: 1px solid #3c3120; overflow: hidden; }
+.bar-fill { height: 100%; }
+.bar-fill-gold { background: linear-gradient(90deg, #a68232, #e5c165); }
+.bar-fill-sapphire { background: linear-gradient(90deg, #3c6e96, #7ac4e0); }
+@media (max-width: 960px) { .treasury-strip, .analytics-grid { grid-template-columns: 1fr; } }
 .inline-action { display: inline-flex; align-items: center; gap: 8px; }
 .inline-action button { padding: 4px 10px; font-size: 12px; }
 .inline-action .form-message { margin: 0; font-size: 12px; }

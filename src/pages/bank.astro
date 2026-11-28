@@ -6,15 +6,18 @@ import ActionForm from '../components/ActionForm.astro';
 import Requests from '../components/Requests.astro';
 import LocalTime from '../components/LocalTime.astro';
 import Pagination from '../components/Pagination.astro';
+import BankAnalytics from '../components/BankAnalytics.astro';
 import { getPortalData } from '../server/service.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
+import { formatRelativeAge } from '../server/bankAnalytics.mjs';
 import { rankQualityClass } from '../server/rarity.mjs';
 
-const {account, guild, roster, bank, bankTransactions, guildBankHistory, characters, requests, isGuildMaster, permissions} = await getPortalData(Astro.request);
+const {account, guild, roster, bank, bankTransactions, guildBankHistory, bankAnalytics, characters, requests, isGuildMaster, permissions} = await getPortalData(Astro.request);
 const canViewLedger = isGuildMaster || permissions.approveBankRequests || permissions.manageGuildSync;
 const rawTab = Astro.url.searchParams.get('tab');
-const tab = rawTab === 'requests' ? 'requests' : rawTab === 'history' ? 'history' : rawTab === 'shared-history' ? 'shared-history' : (rawTab === 'ledger' && canViewLedger ? 'ledger' : 'stock');
+const tab = rawTab === 'requests' ? 'requests' : rawTab === 'history' ? 'history' : rawTab === 'shared-history' ? 'shared-history' : rawTab === 'analytics' ? 'analytics' : (rawTab === 'ledger' && canViewLedger ? 'ledger' : 'stock');
 const q = Astro.url.searchParams.get('q')?.trim() || '';
+const sortBy = Astro.url.searchParams.get('sort') || 'name';
 const favorites = Astro.url.searchParams.get('favorites') === '1';
 const source = Astro.url.searchParams.get('source') || '';
 const itemClass = Astro.url.searchParams.get('itemClass') || '';
@@ -59,6 +62,26 @@ const items = bank.filter(item => {
   if (minReq && (item.requiredLevel ?? 0) < minReq) return false;
   if (maxReq && (item.requiredLevel ?? 0) > maxReq) return false;
   return true;
+});
+
+items.sort((a, b) => {
+  if (sortBy === 'oldest') {
+    const ta = a.inBankSince ? (Date.parse(a.inBankSince) || Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
+    const tb = b.inBankSince ? (Date.parse(b.inBankSince) || Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
+    return ta - tb || a.name.localeCompare(b.name);
+  }
+  if (sortBy === 'newest') {
+    const ta = a.inBankSince ? (Date.parse(a.inBankSince) || 0) : 0;
+    const tb = b.inBankSince ? (Date.parse(b.inBankSince) || 0) : 0;
+    return tb - ta || a.name.localeCompare(b.name);
+  }
+  if (sortBy === 'value') {
+    return (b.stackValueCopper ?? 0) - (a.stackValueCopper ?? 0) || a.name.localeCompare(b.name);
+  }
+  if (sortBy === 'stock') {
+    return (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name);
+  }
+  return a.name.localeCompare(b.name);
 });
 
 const filteredHistory = visibleTransactions.filter(tx => {
@@ -119,6 +142,7 @@ const bankUrl = (overrides: Record<string, string | number | null>, hash = '') =
   const next: Record<string, string> = {
     tab: tab === 'stock' ? '' : tab,
     q,
+    sort: sortBy === 'name' ? '' : sortBy,
     favorites: favorites ? '1' : '',
     source,
     itemClass,
@@ -137,6 +161,7 @@ const bankUrl = (overrides: Record<string, string | number | null>, hash = '') =
   };
   for (const [k, v] of Object.entries(overrides)) next[k] = v === null || v === undefined ? '' : String(v);
   if (next.tab === 'stock') next.tab = '';
+  if (next.sort === 'name') next.sort = '';
   if (next.history === 'attributed') next.history = '';
   if (next.rstatus === 'open') next.rstatus = '';
   if (next.page === '1') next.page = '';
@@ -166,12 +191,32 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
     )}
   </div>
   {!account ? <SignInGate /> : <>
+    {bankAnalytics?.summary && (
+      <div class="treasury-strip" aria-label="Guild bank treasury value">
+        <div class="treasury-stat">
+          <span class="treasury-label">Bank gold</span>
+          <strong class="treasury-value donation-value">{bankAnalytics.summary.cashFormatted}</strong>
+          {bankAnalytics.summary.cashEstimated && <span class="roster-meta">Estimated from ledger</span>}
+        </div>
+        <div class="treasury-stat">
+          <span class="treasury-label">Items value</span>
+          <strong class="treasury-value donation-value">{bankAnalytics.summary.itemValueFormatted}</strong>
+          <span class="roster-meta">AH market / vendor</span>
+        </div>
+        <div class="treasury-stat">
+          <span class="treasury-label">Total treasury</span>
+          <strong class="treasury-value donation-value">{bankAnalytics.summary.totalValueFormatted}</strong>
+          <span class="roster-meta">{bankAnalytics.summary.totalUnits.toLocaleString()} items · {bankAnalytics.summary.uniqueItems.toLocaleString()} unique</span>
+        </div>
+      </div>
+    )}
     <div class="explorer-bar">
       <div class="explorer-tabs" role="tablist" aria-label="Guild bank view">
         <a class={`explorer-tab${tab === 'stock' ? ' explorer-tab-active' : ''}`} href={bankUrl({ tab: 'stock' })} aria-current={tab === 'stock' ? 'page' : undefined}>Bank stock ({bank.length})</a>
         <a class={`explorer-tab${tab === 'requests' ? ' explorer-tab-active' : ''}`} href={bankUrl({ tab: 'requests' })} aria-current={tab === 'requests' ? 'page' : undefined}>Requests ({openRequestCount})</a>
         <a class={`explorer-tab${tab === 'history' ? ' explorer-tab-active' : ''}`} href={bankUrl({ tab: 'history' })} aria-current={tab === 'history' ? 'page' : undefined}>Donation history ({visibleTransactions.filter(tx => Boolean(tx.actorName)).length})</a>
-        <a class={`explorer-tab${tab === 'shared-history' ? ' explorer-tab-active' : ''}`} href="/bank?tab=shared-history">Guild-bank history ({guildBankHistory.length})</a>
+        <a class={`explorer-tab${tab === 'shared-history' ? ' explorer-tab-active' : ''}`} href="/bank?tab=shared-history" aria-current={tab === 'shared-history' ? 'page' : undefined}>Guild-bank history ({guildBankHistory.length})</a>
+        <a class={`explorer-tab${tab === 'analytics' ? ' explorer-tab-active' : ''}`} href={bankUrl({ tab: 'analytics' })} aria-current={tab === 'analytics' ? 'page' : undefined}>Analytics</a>
         {canViewLedger && (
           <a class={`explorer-tab${tab === 'ledger' ? ' explorer-tab-active' : ''}`} href={bankUrl({ tab: 'ledger', player: null })} aria-current={tab === 'ledger' ? 'page' : undefined}>Contribution ledger</a>
         )}
@@ -224,6 +269,15 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
         <label class="level-range-field">Min level<input name="minReq" type="number" min="1" max="60" step="1" value={minReq || ''} placeholder="1" /></label>
         <label class="level-range-field">Max level<input name="maxReq" type="number" min="1" max="60" step="1" value={maxReq || ''} placeholder="60" /></label>
         <label>Bank source<select name="source"><option value="">All bank sources</option>{sourceNames.map(name => <option value={name} selected={source === name}>{sourceLabels.get(name) || name}</option>)}</select></label>
+        <label>Sort by
+          <select name="sort">
+            <option value="name" selected={sortBy === 'name'}>Name (A–Z)</option>
+            <option value="oldest" selected={sortBy === 'oldest'}>Longest in bank</option>
+            <option value="newest" selected={sortBy === 'newest'}>Most recently donated</option>
+            <option value="value" selected={sortBy === 'value'}>Highest value</option>
+            <option value="stock" selected={sortBy === 'stock'}>Highest stock</option>
+          </select>
+        </label>
         <label class="check-label"><input type="checkbox" name="favorites" value="1" checked={favorites} /> Favorites only</label>
         <a class="text-link" href="/bank">Clear</a>
       </form>
@@ -233,12 +287,15 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
             <button type="button" class="sort-header" data-sort-col="0" data-sort-type="text">Item</button>
             <button type="button" class="sort-header" data-sort-col="1" data-sort-type="text">Type</button>
             <button type="button" class="sort-header" data-sort-col="2" data-sort-type="num">Lvl</button>
-            <button type="button" class="sort-header" data-sort-col="3" data-sort-type="text">Bank</button>
-            <button type="button" class="sort-header" data-sort-col="4" data-sort-type="num">Stock</button>
+            <button type="button" class="sort-header" data-sort-col="3" data-sort-type="num" data-sort-default="asc">In bank</button>
+            <button type="button" class="sort-header" data-sort-col="4" data-sort-type="text">Bank</button>
+            <button type="button" class="sort-header" data-sort-col="5" data-sort-type="num">Stock</button>
           </div>
         )}
         {pageItems.map(item => {
           const typeLabel = [item.itemClass, item.itemSubclass && item.itemSubclass !== item.itemClass ? item.itemSubclass : null, item.inventoryType].filter(Boolean).join(' · ');
+          const inBankMs = item.inBankSince ? (Date.parse(item.inBankSince) || 0) : 0;
+          const ageLabel = item.inBankSince ? formatRelativeAge(item.inBankSince) : '—';
           return (
           <details
             class="roster-row inventory-card"
@@ -246,8 +303,9 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
             data-s0={item.name}
             data-s1={typeLabel}
             data-s2={item.requiredLevel && item.requiredLevel > 0 ? item.requiredLevel : ''}
-            data-s3={item.banks.map(b => b.sourceLabel).join(', ')}
-            data-s4={item.count}
+            data-s3={inBankMs > 0 ? String(inBankMs) : ''}
+            data-s4={item.banks.map(b => b.sourceLabel).join(', ')}
+            data-s5={item.count}
           >
             <summary class="roster-summary roster-summary-table roster-table-bank">
               <div class="roster-identity">
@@ -267,6 +325,9 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
               </div>
               <span class={`roster-cell${!typeLabel ? ' roster-cell-muted' : ''}`}>{typeLabel || '—'}</span>
               <span class={`roster-cell${!(item.requiredLevel && item.requiredLevel > 0) ? ' roster-cell-muted' : ''}`}>{item.requiredLevel && item.requiredLevel > 0 ? item.requiredLevel : '—'}</span>
+              <span class={`roster-cell${!item.inBankSince ? ' roster-cell-muted' : ''}`} data-mobile-label="In bank" title={item.donatedBy ? `Donated by ${item.donatedBy}` : undefined}>
+                {ageLabel}{item.donatedBy ? ` · ${item.donatedBy}` : ''}
+              </span>
               <span class="roster-cell">{item.banks.map(b => `${b.sourceLabel} (${b.count})`).join(', ')}</span>
               <strong class="roster-cell stock-count-inline">{item.count}</strong>
             </summary>
@@ -277,8 +338,24 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
                   {item.qualityName && <div><dt>Quality</dt><dd class={qualityClass(item.qualityName)}>{item.qualityName}</dd></div>}
                   {typeLabel && <div><dt>Type</dt><dd>{typeLabel}</dd></div>}
                   {item.itemLevel && <div><dt>Item level</dt><dd>{item.itemLevel}{item.requiredLevel ? ` (Requires Lv ${item.requiredLevel})` : ''}</dd></div>}
+                  {item.donatedBy && (
+                    <div>
+                      <dt>Donated by</dt>
+                      <dd>
+                        {item.donatedByCharacterId
+                          ? <a class="profile-link" href={`/character/${encodeURIComponent(item.donatedByCharacterId)}`}>{item.donatedBy}</a>
+                          : item.donatedBy}
+                      </dd>
+                    </div>
+                  )}
+                  {item.donatedAt ? (
+                    <div><dt>Donated on</dt><dd><LocalTime value={item.donatedAt} fallback="Unknown" /></dd></div>
+                  ) : item.inBankSince && (
+                    <div><dt>In bank since</dt><dd><LocalTime value={item.inBankSince} fallback="Unknown" /></dd></div>
+                  )}
                   {item.ahPriceFormatted && <div><dt>AH market value</dt><dd class="donation-value">{item.ahPriceFormatted} each</dd></div>}
                   {item.vendorPriceFormatted && <div><dt>Vendor value</dt><dd class="donation-value">{item.vendorPriceFormatted} each</dd></div>}
+                  {item.stackValueFormatted && item.count > 1 && <div><dt>Total stack value</dt><dd class="donation-value">{item.stackValueFormatted}</dd></div>}
                 </dl>
                 {item.banks.map(b => (
                   <dl class="source-details">
@@ -382,6 +459,8 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
         <Requests requests={pageRequests} bank={bank} owner={permissions.approveBankRequests} />
         <Pagination page={requestPage} totalPages={requestTotalPages} totalItems={filteredRequests.length} pageSize={requestPageSize} pageUrl={(p: number) => bankUrl({ tab: 'requests', rpage: p })} label="Bank requests pagination" />
       </GuildPanel>
+    ) : tab === 'analytics' ? (
+      <BankAnalytics analytics={bankAnalytics} />
     ) : tab === 'shared-history' ? (
       <GuildPanel id="shared-bank-history" title="Guild-bank history" icon="notice">
         <p class="notice">Recent entries from the in-game guild-bank log. Times are approximate.</p>

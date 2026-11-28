@@ -77,10 +77,11 @@ export function validateSnapshot(value, now = Date.now()) {
   if (value.banks !== undefined) {
     array(value.banks, 100, 'banks'); const banks = new Set();
     for (const bank of value.banks) {
-      fields(bank, ['name','realm','guildName','viewOnly','complete','observedAt','sourceVersion','sourceKind','itemsKnown','items','guildTabId','guildTabName']); identity(bank); text(bank.guildName, 'bank guild');
+      fields(bank, ['name','realm','guildName','viewOnly','complete','observedAt','sourceVersion','sourceKind','itemsKnown','items','guildTabId','guildTabName','moneyCopper']); identity(bank); text(bank.guildName, 'bank guild');
       assert(!banks.has(characterKey(bank)), 'Duplicate bank.'); banks.add(characterKey(bank));
       assert(typeof bank.viewOnly === 'boolean' && typeof bank.complete === 'boolean', 'Invalid bank coverage.');
       if (bank.observedAt !== null && bank.observedAt !== undefined) integer(bank.observedAt, 'bank scan time', 1, value.capturedAt + 300);
+      if (bank.moneyCopper !== null && bank.moneyCopper !== undefined) integer(bank.moneyCopper, 'bank money', 0, Number.MAX_SAFE_INTEGER);
       optionalText(bank.sourceVersion, 'source version');
       if (bank.sourceKind !== undefined && bank.sourceKind !== null) assert(['ultimate-bank', 'native', 'guild-bank'].includes(bank.sourceKind), 'Invalid bank source kind.');
       if (bank.sourceKind === 'guild-bank') {

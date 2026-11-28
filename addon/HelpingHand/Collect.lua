@@ -225,9 +225,15 @@ function H.Banks(guildName, realm, roster)
                     local itemsKnown = (not hadMalformed) and hasCoverage
                     -- Ultimate Bank does not expose per-container scan timestamps; mark complete=false and
                     -- sourceKind="ultimate-bank" so its public view enforces hidden-item & view-only rules immediately.
+                    local currentId = H.Identity()
+                    local liveMoney = nil
+                    if currentId and text(currentId.name) and currentId.name:lower() == key and GetMoney then
+                        local m = H.Call(GetMoney)
+                        if integer(m) and m >= 0 then liveMoney = m end
+                    end
                     banks[#banks + 1] = {name = member.name, realm = realm, guildName = guildName,
                         viewOnly = viewOnly, complete = false, sourceKind = "ultimate-bank",
-                        sourceVersion = sourceVersion, itemsKnown = itemsKnown, items = items}
+                        sourceVersion = sourceVersion, itemsKnown = itemsKnown, moneyCopper = liveMoney, items = items}
                     seen[key] = true
                 else
                     -- Even if GetAltItems failed/threw (whether viewOnly is true or false), still emit sourceKind="ultimate-bank"
@@ -274,10 +280,16 @@ function H.Banks(guildName, realm, roster)
                     if type(rec.bags) == "table" then consider(bagsAt) end
                     if type(rec.bank) == "table" then consider(bankAt) end
                     if type(rec.mail) == "table" then consider(mailAt) end
+                    local currentId = H.Identity()
+                    local liveMoney = integer(rec.moneyCopper) and rec.moneyCopper >= 0 and rec.moneyCopper or nil
+                    if currentId and text(currentId.name) and currentId.name:lower() == key and GetMoney then
+                        local m = H.Call(GetMoney)
+                        if integer(m) and m >= 0 then liveMoney = m end
+                    end
                     banks[#banks + 1] = {
                         name = charName, realm = text(rec.realm) or realm, guildName = guildName,
                         viewOnly = rec.viewOnly == true, complete = complete, sourceKind = "native",
-                        observedAt = observed, items = items
+                        observedAt = observed, moneyCopper = liveMoney, items = items
                     }
                     seen[key] = true
                 end

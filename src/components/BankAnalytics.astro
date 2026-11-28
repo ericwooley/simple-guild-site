@@ -1,0 +1,237 @@
+---
+import GuildPanel from './GuildPanel.astro';
+import { formatCopper } from '../server/itemPrices.mjs';
+
+const { analytics } = Astro.props;
+const daily = analytics?.dailySeries ?? [];
+const snapshots = analytics?.snapshotSeries ?? [];
+const categories = analytics?.categories ?? [];
+const ageBuckets = analytics?.ageBuckets ?? [];
+
+// Build SVG polyline coordinates for Cumulative Donations & Net Flow over time
+const W = 680;
+const H = 220;
+const PAD_L = 56;
+const PAD_R = 16;
+const PAD_T = 16;
+const PAD_B = 34;
+const plotW = W - PAD_L - PAD_R;
+const plotH = H - PAD_T - PAD_B;
+
+const flowPoints = daily.length >= 2 ? daily : [];
+const maxFlow = Math.max(
+  1,
+  ...flowPoints.map((d: any) => Math.max(d.cumulativeDonatedCopper, d.cumulativeNetCopper, 0))
+);
+const minFlow = Math.min(0, ...flowPoints.map((d: any) => d.cumulativeNetCopper));
+const flowSpan = Math.max(1, maxFlow - minFlow);
+const xAt = (idx: number, total: number) => PAD_L + (total <= 1 ? plotW / 2 : (idx / (total - 1)) * plotW);
+const yFlow = (val: number) => PAD_T + plotH - ((val - minFlow) / flowSpan) * plotH;
+
+const donatedLine = flowPoints.map((d: any, i: number) => `${xAt(i, flowPoints.length).toFixed(1)},${yFlow(d.cumulativeDonatedCopper).toFixed(1)}`).join(' ');
+const netLine = flowPoints.map((d: any, i: number) => `${xAt(i, flowPoints.length).toFixed(1)},${yFlow(d.cumulativeNetCopper).toFixed(1)}`).join(' ');
+const donatedArea = flowPoints.length >= 2
+  ? `${xAt(0, flowPoints.length).toFixed(1)},${yFlow(0).toFixed(1)} ${donatedLine} ${xAt(flowPoints.length - 1, flowPoints.length).toFixed(1)},${yFlow(0).toFixed(1)}`
+  : '';
+
+const formatGoldShort = (copper: number) => {
+  const g = copper / 10000;
+  if (Math.abs(g) >= 1000) return `${(g / 1000).toFixed(1)}k g`;
+  if (Math.abs(g) >= 10) return `${Math.round(g)}g`;
+  if (Math.abs(g) >= 1) return `${g.toFixed(1)}g`;
+  return formatCopper(copper);
+};
+
+// Daily bars (last 14 active days)
+const recentDaily = daily.slice(-14);
+const maxDaily = Math.max(1, ...recentDaily.map((d: any) => Math.max(d.donatedCopper, d.withdrawnCopper)));
+
+// Age buckets max
+const maxAgeCount = Math.max(1, ...ageBuckets.map((b: any) => b.count));
+
+// Snapshots line (when >= 2 historical points exist)
+const hasSnapshotTrend = snapshots.length >= 2;
+const maxSnap = Math.max(1, ...snapshots.map((s: any) => s.totalCopper));
+const ySnap = (val: number) => PAD_T + plotH - (val / maxSnap) * plotH;
+const snapTotalLine = hasSnapshotTrend
+  ? snapshots.map((s: any, i: number) => `${xAt(i, snapshots.length).toFixed(1)},${ySnap(s.totalCopper).toFixed(1)}`).join(' ')
+  : '';
+const snapTotalArea = hasSnapshotTrend
+  ? `${xAt(0, snapshots.length).toFixed(1)},${(PAD_T + plotH).toFixed(1)} ${snapTotalLine} ${xAt(snapshots.length - 1, snapshots.length).toFixed(1)},${(PAD_T + plotH).toFixed(1)}`
+  : '';
+---
+<div class="analytics-grid">
+  <GuildPanel id="chart-flow" title="Cumulative bank value flow" icon="chest">
+    {flowPoints.length >= 2 ? (
+      <div class="chart-wrap">
+        <div class="chart-legend">
+          <span class="chart-legend-item"><span class="chart-swatch swatch-gold"></span>Cumulative donations</span>
+          <span class="chart-legend-item"><span class="chart-swatch swatch-emerald"></span>Net flow (donations − withdrawals)</span>
+        </div>
+        <svg class="arcane-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Cumulative bank donations and net value flow over time">
+          <defs>
+            <linearGradient id="goldAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#d4af55" stop-opacity="0.32" />
+              <stop offset="100%" stop-color="#d4af55" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          {[0, 0.25, 0.5, 0.75, 1].map(frac => {
+            const val = minFlow + flowSpan * frac;
+            const y = yFlow(val);
+            return (
+              <g>
+                <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="#3c3120" stroke-dasharray="3 3" />
+                <text x={PAD_L - 8} y={y + 4} text-anchor="end" class="chart-axis-text">{formatGoldShort(val)}</text>
+              </g>
+            );
+          })}
+          {donatedArea && <polygon points={donatedArea} fill="url(#goldAreaGrad)" />}
+          <polyline points={donatedLine} fill="none" stroke="#e5c165" stroke-width="2.2" />
+          <polyline points={netLine} fill="none" stroke="#6cc48c" stroke-width="2" stroke-dasharray="5 3" />
+          {flowPoints.map((d: any, i: number) => {
+            const x = xAt(i, flowPoints.length);
+            const showLabel = i === 0 || i === flowPoints.length - 1 || i === Math.floor(flowPoints.length / 2);
+            return (
+              <g>
+                <circle cx={x} cy={yFlow(d.cumulativeDonatedCopper)} r="3.2" fill="#f3d27a">
+                  <title>{`${d.day}: ${d.cumulativeFormatted} cumulative donated`}</title>
+                </circle>
+                {showLabel && (
+                  <text x={x} y={H - 10} text-anchor="middle" class="chart-axis-text">{d.day.slice(5)}</text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    ) : (
+      <p class="notice">At least two days of bank transactions are needed to plot value flow over time.</p>
+    )}
+  </GuildPanel>
+
+  <GuildPanel id="chart-daily" title="Daily donations vs withdrawals" icon="chest">
+    {recentDaily.length > 0 ? (
+      <div class="chart-wrap">
+        <div class="chart-legend">
+          <span class="chart-legend-item"><span class="chart-swatch swatch-gold"></span>Donated</span>
+          <span class="chart-legend-item"><span class="chart-swatch swatch-crimson"></span>Withdrawn</span>
+        </div>
+        <svg class="arcane-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Daily guild bank donations versus withdrawals">
+          {[0, 0.5, 1].map(frac => {
+            const val = maxDaily * frac;
+            const y = PAD_T + plotH - plotH * frac;
+            return (
+              <g>
+                <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="#3c3120" stroke-dasharray="3 3" />
+                <text x={PAD_L - 8} y={y + 4} text-anchor="end" class="chart-axis-text">{formatGoldShort(val)}</text>
+              </g>
+            );
+          })}
+          {recentDaily.map((d: any, i: number) => {
+            const slotW = plotW / recentDaily.length;
+            const barW = Math.max(6, Math.min(18, slotW * 0.34));
+            const cx = PAD_L + slotW * i + slotW / 2;
+            const hDon = (d.donatedCopper / maxDaily) * plotH;
+            const hWith = (d.withdrawnCopper / maxDaily) * plotH;
+            return (
+              <g>
+                {hDon > 0 && (
+                  <rect x={cx - barW - 1} y={PAD_T + plotH - hDon} width={barW} height={hDon} fill="#d4af55" rx="1">
+                    <title>{`${d.day}: ${d.donatedFormatted} donated (${d.donationCount})`}</title>
+                  </rect>
+                )}
+                {hWith > 0 && (
+                  <rect x={cx + 1} y={PAD_T + plotH - hWith} width={barW} height={hWith} fill="#c9685b" rx="1">
+                    <title>{`${d.day}: ${d.withdrawnFormatted} withdrawn (${d.withdrawCount})`}</title>
+                  </rect>
+                )}
+                {(recentDaily.length <= 10 || i % 2 === 0 || i === recentDaily.length - 1) && (
+                  <text x={cx} y={H - 10} text-anchor="middle" class="chart-axis-text">{d.day.slice(5)}</text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    ) : (
+      <p class="notice">No dated bank transactions recorded yet.</p>
+    )}
+  </GuildPanel>
+
+  <GuildPanel id="chart-categories" title="Stock value by category" icon="chest">
+    {categories.length > 0 ? (
+      <div class="bar-breakdown">
+        {categories.map((cat: any) => (
+          <div class="bar-breakdown-row">
+            <div class="bar-breakdown-head">
+              <strong>{cat.label}</strong>
+              <span class="donation-value">{cat.formatted} <span class="roster-meta">({cat.pct}% · {cat.units} items)</span></span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill bar-fill-gold" style={`width: ${Math.max(2, cat.pct)}%`}></div>
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : (
+      <p class="notice">No valued items in the bank yet.</p>
+    )}
+  </GuildPanel>
+
+  <GuildPanel id="chart-age" title="How long items have been in the bank" icon="notice">
+    <div class="bar-breakdown">
+      {ageBuckets.map((bucket: any) => {
+        const pct = Math.round((bucket.count / maxAgeCount) * 100);
+        return (
+          <div class="bar-breakdown-row">
+            <div class="bar-breakdown-head">
+              <strong>{bucket.label}</strong>
+              <span class="roster-meta">{bucket.count} {bucket.count === 1 ? 'item' : 'items'}{bucket.copper > 0 ? ` · ${bucket.formatted}` : ''}</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill bar-fill-sapphire" style={`width: ${bucket.count > 0 ? Math.max(3, pct) : 0}%`}></div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  </GuildPanel>
+
+  {hasSnapshotTrend && (
+    <GuildPanel id="chart-treasury" title="Treasury value snapshots" icon="chest">
+      <div class="chart-wrap">
+        <div class="chart-legend">
+          <span class="chart-legend-item"><span class="chart-swatch swatch-gold"></span>Total treasury (gold + items)</span>
+        </div>
+        <svg class="arcane-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Guild bank total treasury value snapshots over time">
+          {[0, 0.5, 1].map(frac => {
+            const val = maxSnap * frac;
+            const y = ySnap(val);
+            return (
+              <g>
+                <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="#3c3120" stroke-dasharray="3 3" />
+                <text x={PAD_L - 8} y={y + 4} text-anchor="end" class="chart-axis-text">{formatGoldShort(val)}</text>
+              </g>
+            );
+          })}
+          {snapTotalArea && <polygon points={snapTotalArea} fill="url(#goldAreaGrad)" />}
+          <polyline points={snapTotalLine} fill="none" stroke="#f3c969" stroke-width="2.2" />
+          {snapshots.map((s: any, i: number) => {
+            const x = xAt(i, snapshots.length);
+            const showLabel = i === 0 || i === snapshots.length - 1 || i === Math.floor(snapshots.length / 2);
+            return (
+              <g>
+                <circle cx={x} cy={ySnap(s.totalCopper)} r="3.2" fill="#f3d27a">
+                  <title>{`${s.day}: ${formatCopper(s.totalCopper)} total (${formatCopper(s.cashCopper)} gold + ${formatCopper(s.itemValueCopper)} items)`}</title>
+                </circle>
+                {showLabel && (
+                  <text x={x} y={H - 10} text-anchor="middle" class="chart-axis-text">{s.day.slice(5)}</text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </GuildPanel>
+  )}
+</div>

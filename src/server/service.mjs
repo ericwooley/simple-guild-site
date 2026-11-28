@@ -25,7 +25,8 @@ import { fetchForeverAhSnapshot, formatCopper, importBankTransactions, loadAhPri
 import { getOrCreateFeedbackShortUrl } from './feedbackLinks.mjs';
 import { rollupDonationTransactions } from './activityRollup.mjs';
 import { sanitizeProfilePlug } from './activityHighlights.mjs';
-const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,news:[],macros:[],designatedBanks:[]});
+import { buildBankAnalytics } from './bankAnalytics.mjs';
+const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
 const NO_PERMISSIONS = {approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false};
 function resolveRanks(state) {
@@ -836,11 +837,46 @@ export async function getPortalData(request) {
   const catalogById = new Map(catalogRows.map(r => [r.itemId, r]));
   const ahContext = await resolveGuildAhContext(getPool(), guild);
   const ahPriceMap = bankItemIds.length ? await loadAhPriceMap(getPool(), bankItemIds, ahContext) : new Map();
+  const itemDonationRows = bankItemIds.length
+    ? (await getPool().query(
+        `SELECT item_id AS "itemId", suffix_id AS "suffixId", actor_name AS "actorName", occurred_at AS "occurredAt"
+         FROM guild_bank_transactions
+         WHERE guild_id=$1 AND is_donation=true AND item_id = ANY($2::int[])
+         ORDER BY occurred_at DESC`,
+        [guild.id, bankItemIds]
+      )).rows
+    : [];
+  const itemDonationByExact = new Map();
+  const itemDonationById = new Map();
+  for (const row of itemDonationRows) {
+    const exactKey = `${row.itemId}:${row.suffixId ?? 0}`;
+    const isoAt = row.occurredAt instanceof Date ? row.occurredAt.toISOString() : row.occurredAt;
+    const attr = row.actorName ? resolveDonationAttribution(row.actorName, null) : { actorName: null, actorCharacterId: null };
+    const rec = { donatedAt: isoAt, donatedBy: attr.actorName || row.actorName || null, donatedByCharacterId: attr.actorCharacterId ?? null };
+    if (!itemDonationByExact.has(exactKey)) itemDonationByExact.set(exactKey, rec);
+    if (!itemDonationById.has(row.itemId)) itemDonationById.set(row.itemId, rec);
+  }
+  for (const entry of output.guildBankHistory ?? []) {
+    if (entry.type !== 'deposit' || !entry.itemId) continue;
+    const attr = entry.actor ? resolveDonationAttribution(entry.actor, null) : { actorName: null, actorCharacterId: null };
+    const rec = { donatedAt: entry.occurredAt, donatedBy: attr.actorName || entry.actor || null, donatedByCharacterId: attr.actorCharacterId ?? null };
+    if (!itemDonationById.has(entry.itemId)) itemDonationById.set(entry.itemId, rec);
+  }
   const qualityNames = ['Poor', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Artifact', 'Heirloom'];
   output.bank = rawBank.map(item => {
     const meta = catalogById.get(item.itemId);
     const ahCopper = ahPriceMap.get(item.itemId) ?? null;
+    const vendorCopper = meta?.sellPriceCopper ?? null;
+    const unitCopper = ahCopper ?? vendorCopper ?? 0;
+    const stackValueCopper = (Number(item.count) || 0) * unitCopper;
     const qualityName = meta?.quality ?? (Number.isSafeInteger(item.quality) ? qualityNames[item.quality] ?? null : null);
+    const exactKey = `${item.itemId}:${item.suffixId ?? 0}`;
+    const donationInfo = itemDonationByExact.get(exactKey) ?? itemDonationById.get(item.itemId) ?? null;
+    const oldestObserved = (item.banks ?? [])
+      .map(b => b.observedAt || b.receivedAt)
+      .filter(Boolean)
+      .sort((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))[0] ?? null;
+    const inBankSince = donationInfo?.donatedAt ?? oldestObserved;
     return {
       ...item,
       qualityName,
@@ -851,10 +887,55 @@ export async function getPortalData(request) {
       requiredLevel: meta?.requiredLevel ?? null,
       ahPriceCopper: ahCopper,
       ahPriceFormatted: ahCopper ? formatCopper(ahCopper) : null,
-      vendorPriceCopper: meta?.sellPriceCopper ?? null,
-      vendorPriceFormatted: meta?.sellPriceCopper ? formatCopper(meta.sellPriceCopper) : null
+      vendorPriceCopper: vendorCopper,
+      vendorPriceFormatted: vendorCopper ? formatCopper(vendorCopper) : null,
+      stackValueCopper,
+      stackValueFormatted: stackValueCopper > 0 ? formatCopper(stackValueCopper) : null,
+      donatedAt: donationInfo?.donatedAt ?? null,
+      donatedBy: donationInfo?.donatedBy ?? null,
+      donatedByCharacterId: donationInfo?.donatedByCharacterId ?? null,
+      inBankSince,
     };
   });
+  const directCashBanks = (state.banks ?? []).filter(b => Number.isSafeInteger(b.moneyCopper) && b.moneyCopper >= 0);
+  const bankCashCopper = directCashBanks.length > 0
+    ? directCashBanks.reduce((sum, b) => sum + b.moneyCopper, 0)
+    : null;
+  let valueSnapshots = [];
+  try {
+    valueSnapshots = (await getPool().query(
+      `SELECT recorded_at AS "recordedAt", cash_copper AS "cashCopper", item_value_copper AS "itemValueCopper", item_count AS "itemCount", unique_item_count AS "uniqueItemCount"
+       FROM guild_bank_value_snapshots
+       WHERE guild_id=$1
+       ORDER BY recorded_at ASC
+       LIMIT 180`,
+      [guild.id]
+    )).rows.map(r => ({
+      recordedAt: r.recordedAt instanceof Date ? r.recordedAt.toISOString() : r.recordedAt,
+      cashCopper: Number(r.cashCopper ?? 0),
+      itemValueCopper: Number(r.itemValueCopper ?? 0),
+      itemCount: Number(r.itemCount ?? 0),
+      uniqueItemCount: Number(r.uniqueItemCount ?? 0),
+    }));
+  } catch {}
+  output.bankAnalytics = buildBankAnalytics({
+    bank: output.bank,
+    bankTransactions: output.bankTransactions,
+    bankCashCopper,
+    valueSnapshots,
+  });
+  if (output.bankAnalytics.summary.totalValueCopper > 0) {
+    const latestSnap = valueSnapshots[valueSnapshots.length - 1];
+    const latestSnapMs = latestSnap ? (Date.parse(latestSnap.recordedAt) || 0) : 0;
+    if (!latestSnap || Date.now() - latestSnapMs >= 60 * 60 * 1000) {
+      const s = output.bankAnalytics.summary;
+      getPool().query(
+        `INSERT INTO guild_bank_value_snapshots (id, guild_id, recorded_at, cash_copper, item_value_copper, item_count, unique_item_count)
+         VALUES ($1, $2, now(), $3, $4, $5, $6)`,
+        [randomUUID(), guild.id, s.cashCopper, s.itemValueCopper, s.totalUnits, s.uniqueItems]
+      ).catch(() => {});
+    }
+  }
   output.requests = state.requests.filter(r => access.permissions.approveBankRequests || r.accountId === identity.id).map(({accountId,...r})=>r);
   output.professions = state.characters.filter(c => c.active !== false).flatMap(char => (char.professions ?? []).map(prof => ({characterId:char.id,characterName:char.name,name:prof.name,rank:prof.rank,maxRank:prof.maxRank,online:Boolean(char.online),zone:char.zone ?? null,titles:char.titles ?? [],updatedAt:prof.updatedAt ?? null,recipes:(prof.recipes ?? []).map(recipe => ({...recipe,recipeKey:`${char.id}:${prof.id}:${recipe.id}`,canEdit:char.accountId === identity.id}))})));
   output.tokens = (await getPool().query(`SELECT id,scope,created_at AS "createdAt",expires_at AS "expiresAt",revoked_at AS "revokedAt",last_used_at AS "lastUsedAt" FROM sync_tokens WHERE account_id=$1 AND guild_id=$2 ORDER BY created_at DESC LIMIT 100`,[identity.id,guild.id])).rows.map(r => Object.fromEntries(Object.entries(r).map(([k,v])=>[k,v instanceof Date?v.toISOString():v])));
