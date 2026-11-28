@@ -1,0 +1,158 @@
+const SYSTEM_MAILERS = new Set([
+  'alliance auction house',
+  'horde auction house',
+  'blackwater auction house',
+  'auction house',
+  'the postmaster',
+]);
+
+const URL_RE = /(https?:\/\/[^\s<>"']+)/gi;
+
+export function sanitizeProfilePlug(raw) {
+  return String(raw || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 160);
+}
+
+export function tokenizePlugText(text) {
+  const value = String(text || '');
+  if (!value) return [];
+  const tokens = [];
+  let lastIndex = 0;
+  for (const match of value.matchAll(URL_RE)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIndex) {
+      tokens.push({ type: 'text', value: value.slice(lastIndex, idx) });
+    }
+    let rawUrl = match[0];
+    let trailing = '';
+    while (/[.,!?;:)\]]$/.test(rawUrl)) {
+      trailing = rawUrl.slice(-1) + trailing;
+      rawUrl = rawUrl.slice(0, -1);
+    }
+    let safeHref = '';
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        safeHref = parsed.href;
+      }
+    } catch {}
+    if (safeHref) {
+      tokens.push({ type: 'link', value: rawUrl, href: safeHref });
+    } else {
+      tokens.push({ type: 'text', value: rawUrl });
+    }
+    if (trailing) {
+      tokens.push({ type: 'text', value: trailing });
+    }
+    lastIndex = idx + match[0].length;
+  }
+  if (lastIndex < value.length) {
+    tokens.push({ type: 'text', value: value.slice(lastIndex) });
+  }
+  return tokens;
+}
+
+export function buildActivityHighlights(activityFeed, {
+  guildName = 'Band of the Helping Hand',
+  days = 7,
+  label = null,
+  nowMs = Date.now(),
+  formatCopper = (v) => `${Number(v || 0)}c`,
+} = {}) {
+  const cutoffMs = days > 0 ? nowMs - days * 86400 * 1000 : 0;
+  const periodLabel = label || (days === 1 ? 'Last 24 hours' : days > 0 ? `Last ${days} days` : 'All time');
+
+  const filtered = (activityFeed || []).filter(entry => {
+    if (!entry) return false;
+    if (entry.kind !== 'commendation' && entry.kind !== 'donation') return false;
+    if (entry.kind === 'donation') {
+      const actor = String(entry.actorName || '').trim().toLowerCase();
+      if (!actor || SYSTEM_MAILERS.has(actor)) return false;
+    }
+    if (cutoffMs > 0) {
+      const ts = Date.parse(entry.createdAt || '');
+      if (Number.isNaN(ts) || ts < cutoffMs) return false;
+    }
+    return true;
+  });
+
+  const commendations = filtered.filter(e => e.kind === 'commendation');
+  const donations = filtered.filter(e => e.kind === 'donation');
+
+  const helperCounts = new Map();
+  for (const c of commendations) {
+    const recipients = c.recipients?.length ? c.recipients : [{ characterName: c.characterName }];
+    for (const r of recipients) {
+      const name = String(r.characterName || '').trim();
+      if (!name) continue;
+      helperCounts.set(name, (helperCounts.get(name) ?? 0) + 1);
+    }
+  }
+  const topHelpers = [...helperCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5);
+
+  const donorTotals = new Map();
+  let totalDonatedCopper = 0;
+  for (const d of donations) {
+    const name = String(d.actorName || '').trim();
+    const copper = Number(d.totalVendorCopper ?? d.moneyCopper ?? 0) || 0;
+    totalDonatedCopper += copper;
+    if (!name) continue;
+    const prev = donorTotals.get(name) ?? { copper: 0, count: 0 };
+    prev.copper += copper;
+    prev.count += 1;
+    donorTotals.set(name, prev);
+  }
+  const topDonors = [...donorTotals.entries()]
+    .sort((a, b) => b[1].copper - a[1].copper || b[1].count - a[1].count || a[0].localeCompare(b[0]))
+    .slice(0, 5);
+
+  const lines = [`**${guildName} — Activity Highlights (${periodLabel})**`];
+  if (!commendations.length && !donations.length) {
+    lines.push('No thank-you notes or guild bank donations recorded in this period.');
+    return lines.join('\n');
+  }
+
+  lines.push(`• Helping hands: ${commendations.length} ${commendations.length === 1 ? 'thank-you note' : 'thank-you notes'}`);
+  if (donations.length) {
+    const valPart = totalDonatedCopper > 0 ? ` (${formatCopper(totalDonatedCopper)})` : '';
+    lines.push(`• Guild bank donations: ${donations.length} ${donations.length === 1 ? 'donation' : 'donations'}${valPart}`);
+  }
+
+  if (topHelpers.length) {
+    lines.push('', '**Top Helpers**');
+    for (const [name, count] of topHelpers) {
+      lines.push(`• ${name} — ${count} ${count === 1 ? 'thank-you' : 'thank-yous'}`);
+    }
+  }
+
+  if (topDonors.length) {
+    lines.push('', '**Top Donors**');
+    for (const [name, stats] of topDonors) {
+      const valueText = stats.copper > 0 ? formatCopper(stats.copper) : `${stats.count} ${stats.count === 1 ? 'donation' : 'donations'}`;
+      const suffix = stats.copper > 0 ? ` (${stats.count} ${stats.count === 1 ? 'donation' : 'donations'})` : '';
+      lines.push(`• ${name} — ${valueText}${suffix}`);
+    }
+  }
+
+  if (commendations.length) {
+    lines.push('', '**Recent Thank-You Notes**');
+    for (const c of commendations.slice(0, 8)) {
+      const recipients = (c.recipients?.length ? c.recipients : [{ characterName: c.characterName }])
+        .map(r => r.characterName)
+        .filter(Boolean);
+      const recStr = recipients.length > 1
+        ? `${recipients.slice(0, -1).join(', ')} and ${recipients[recipients.length - 1]}`
+        : (recipients[0] || 'a guildmate');
+      const cleanMsg = String(c.message || '').replace(/\s+/g, ' ').trim();
+      const snippet = cleanMsg.length > 140 ? `${cleanMsg.slice(0, 137)}…` : cleanMsg;
+      lines.push(`• ${c.authorName} thanked ${recStr}: "${snippet}"`);
+    }
+  }
+
+  return lines.join('\n');
+}

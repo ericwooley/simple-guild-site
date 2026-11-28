@@ -286,6 +286,23 @@
       setTimeout(() => { btn.textContent = prev; }, 2200);
     });
   });
+  document.querySelectorAll<HTMLElement>('[data-highlights-picker]').forEach((root) => {
+    const preview = root.querySelector<HTMLElement>('[data-highlights-preview]');
+    const copyBtn = root.querySelector<HTMLButtonElement>('[data-highlights-copy]');
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-highlight-preset]')];
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const text = btn.dataset.highlightText || '';
+        if (preview) preview.textContent = text;
+        if (copyBtn) copyBtn.dataset.copyText = text;
+        buttons.forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('pill-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      });
+    });
+  });
   document.querySelectorAll<HTMLButtonElement>('[data-fav-toggle]').forEach((btn) => {
     btn.addEventListener('click', async (event) => {
       event.preventDefault();

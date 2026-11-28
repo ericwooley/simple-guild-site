@@ -5,15 +5,16 @@ import ActionForm from '../components/ActionForm.astro';
 import { webRelease, webReleaseLabel } from '../release';
 import '../styles/vendor/arcane.css';
 import '../styles/site.css';
-const { title = 'Guild hall', account = null, guild = null, characters = [], isGuildMaster = false } = Astro.props;
+const { title = 'Guild hall', description = '', account = null, guild = null, characters = [], isGuildMaster = false } = Astro.props;
 const guildName = guild?.name || 'Band of the Helping Hand';
+const metaDescription = description || `${guildName} guild hall for WoW Forever.`;
 const logoUrl = guild?.logoUrl || null;
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 Astro.response.headers.set('Referrer-Policy', 'same-origin');
 ---
 <!doctype html><html lang="en"><head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="description" content={`${guildName} guild hall for WoW Forever.`} />
+<meta name="description" content={metaDescription} />
 <meta name="theme-color" content="#15130f" />
 {logoUrl ? <link rel="icon" type="image/webp" href={logoUrl} /> : <><link rel="icon" href="/favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
@@ -21,7 +22,7 @@ Astro.response.headers.set('Referrer-Policy', 'same-origin');
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <link rel="manifest" href="/site.webmanifest" />
 <meta property="og:title" content={`${title} · ${guildName}`} />
-<meta property="og:description" content={`${guildName} guild hall for WoW Forever.`} />
+<meta property="og:description" content={metaDescription} />
 <meta property="og:image" content={logoUrl || '/guild-crest.png'} />
 <title>{title} · {guildName}</title>
 </head><body class="theme-arcane"><a class="skip-link" href="#main">Skip to content</a>

@@ -6,12 +6,16 @@ const {
   id = '',
   initialTitle = '',
   initialHtml = '',
+  initialPublic = true,
+  showPublicToggle = true,
+  titlePlaceholder = 'Raid night or guild update',
+  bodyPlaceholder = 'Write your announcement…',
 } = Astro.props;
 ---
 <ActionForm action={action} label={label} values={id ? { id } : undefined} class="stacked-form news-editor-form">
   <label>
     <span class="field-label-row"><span>Title</span><span class="char-counter" data-title-counter>0 / 120</span></span>
-    <input name="title" maxlength="120" required value={initialTitle} placeholder="Raid night or guild update" />
+    <input name="title" maxlength="120" required value={initialTitle} placeholder={titlePlaceholder} />
   </label>
   <div class="wysiwyg-editor" data-wysiwyg data-max-chars="4000">
     <span class="field-label-row"><span class="wysiwyg-label">Message</span><span class="char-counter" data-wysiwyg-counter>0 / 4,000</span></span>
@@ -32,7 +36,13 @@ const {
       <button type="button" class="btn-subtle" data-link-insert>Insert</button>
       <button type="button" class="btn-subtle" data-link-cancel>Cancel</button>
     </div>
-    <div class="wysiwyg-surface" contenteditable="true" role="textbox" aria-multiline="true" aria-label="News message" data-placeholder="Write your announcement…" set:html={initialHtml}></div>
+    <div class="wysiwyg-surface" contenteditable="true" role="textbox" aria-multiline="true" aria-label="News message" data-placeholder={bodyPlaceholder} set:html={initialHtml}></div>
     <textarea name="body" class="wysiwyg-hidden" required aria-hidden="true" tabindex="-1">{initialHtml}</textarea>
   </div>
+  {showPublicToggle && (
+    <label class="check-label">
+      <input type="checkbox" name="isPublic" checked={initialPublic} />
+      <span>Public link — anyone with the URL can read this post without signing in</span>
+    </label>
+  )}
 </ActionForm>

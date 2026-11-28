@@ -97,7 +97,7 @@ export async function loadGuildState(db, guildId, guildRow = null, { includeRequ
   const reqsRes = includeRequests
     ? await db.query(`SELECT id, account_id, item_key, item_name, quantity, character_id, character_name, requester_name, status, note, created_at, fulfilled_at, reconciled_at, fulfilled_bank_name, fulfilled_bank_realm FROM guild_bank_requests WHERE guild_id=$1 ORDER BY created_at DESC`, [guildId])
     : { rows: [] };
-  const newsRes = await db.query(`SELECT id, title, body, published_at, author_name FROM guild_news WHERE guild_id=$1 ORDER BY published_at DESC LIMIT 50`, [guildId]);
+  const newsRes = await db.query(`SELECT id, title, body, published_at, author_name, is_public FROM guild_news WHERE guild_id=$1 ORDER BY published_at DESC LIMIT 50`, [guildId]);
   const syncsRes = await db.query(`SELECT id, account_id, status, captured_at, received_at, summary FROM guild_syncs WHERE guild_id=$1 ORDER BY received_at DESC LIMIT 100`, [guildId]);
 
   const rankConfig = {};
@@ -246,7 +246,8 @@ export async function loadGuildState(db, guildId, guildRow = null, { includeRequ
     title: n.title,
     body: n.body,
     publishedAt: iso(n.published_at),
-    authorName: n.author_name
+    authorName: n.author_name,
+    isPublic: Boolean(n.is_public)
   }));
 
   const syncs = syncsRes.rows.map(s => ({

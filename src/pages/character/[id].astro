@@ -9,6 +9,7 @@ import Pagination from '../../components/Pagination.astro';
 import { getPortalData } from '../../server/service.mjs';
 import { getPool } from '../../server/db.mjs';
 import { buildShortFeedbackUrl, loadCachedFeedbackShortUrls } from '../../server/feedbackLinks.mjs';
+import { tokenizePlugText } from '../../server/activityHighlights.mjs';
 import { reputationStanding } from '../../server/reputation.mjs';
 import { professionCap } from '../../server/professionSlots.mjs';
 import { levelQualityClass, professionQualityClass, rankQualityClass } from '../../server/rarity.mjs';
@@ -132,7 +133,26 @@ const profileReviewLink = profile && guild
         )}
         <div><dt>Account link</dt><dd>{profile.verified ? 'Verified' : 'Not verified'}</dd></div>
         <div><dt>Last sync</dt><dd><LocalTime value={profile.updatedAt} fallback="Unknown" /></dd></div>
+        {(profile.profilePlug || (isOwnCharacter && account?.profilePlug)) && (
+          <div class="profile-plug-row">
+            <dt>Plug</dt>
+            <dd>
+              {tokenizePlugText(profile.profilePlug || account?.profilePlug || '').map(tok =>
+                tok.type === 'link'
+                  ? <a class="text-link" href={tok.href} target="_blank" rel="noopener noreferrer">{tok.value}</a>
+                  : tok.value
+              )}
+            </dd>
+          </div>
+        )}
       </dl>
+      {isOwnCharacter && (
+        <div style="margin-top: 16px;">
+          <ActionForm action="save-profile-plug" label="Save plug" class="stacked-form">
+            <label>Profile plug (shown on your profile &amp; activity)<input name="plug" type="text" maxlength="160" value={account?.profilePlug || ''} placeholder="e.g., Free 10-slot bags & Leatherworking crafts — whisper me anytime!" /></label>
+          </ActionForm>
+        </div>
+      )}
       <div class="badges">
         {profile.isGuildPrimary && <span class="badge">Primary</span>}
         {profile.titles.map(title => <span class="badge">{title}</span>)}

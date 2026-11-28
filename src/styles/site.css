@@ -409,6 +409,12 @@ progress.quality-legendary::-moz-progress-bar { background: #ff9c2a; }
 .donation-rollup-more[open] > summary { display: none; }
 .prof-chip-more { border-color: #8a7243; color: #e8cf95; }
 .prof-chip-more:hover { border-color: #d4af55; color: #f6e1a6; }
+.activity-plugs { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid #3c3120; }
+.activity-plug { margin: 0; color: #c7b897; font: 400 12.5px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; }
+.activity-plug a.profile-link { color: #ebd49d; font-weight: 500; }
+.highlights-box { display: grid; gap: 12px; }
+.highlights-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.highlights-preview { max-height: 360px; overflow-y: auto; }
 .inline-action { display: inline-flex; align-items: center; gap: 8px; }
 .inline-action button { padding: 4px 10px; font-size: 12px; }
 .inline-action .form-message { margin: 0; font-size: 12px; }

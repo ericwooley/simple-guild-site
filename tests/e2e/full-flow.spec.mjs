@@ -366,9 +366,37 @@ test.describe.serial('Full E2E Guild Flow (Mock Battle.net + Real Postgres + Rea
     await gmPage.locator('a.news-link', { hasText: 'E2E Raid Night' }).click();
     await expect(gmPage).toHaveURL(/\/news\//);
     await expect(gmPage.locator('.news-article-body a[href="https://example.com/guide"]')).toHaveText('Raid Guide');
+    const publicNewsUrl = gmPage.url();
+    // Public news link is readable without signing in (isPublic defaults to true)
+    const publicReaderCtx = await browser.newContext();
+    const publicReaderPage = await publicReaderCtx.newPage();
+    await publicReaderPage.goto(publicNewsUrl);
+    await expect(publicReaderPage.locator('.news-article-body a[href="https://example.com/guide"]')).toHaveText('Raid Guide');
+    await publicReaderCtx.close();
 
-    // Home page hero has prominent "Copy my review link" button with short /fb/<id> URL and auto-shortener attribute
+    // GM sets a front page message, checks Activity highlights & Site logins on /guild-master
+    await gmPage.goto(`${BASE_URL}/guild-master`);
+    await expect(gmPage.locator('#activity-highlights [data-highlights-preview]')).toBeVisible();
+    await expect(gmPage.locator('#site-logins .roster-list[data-sortable-table]')).toBeVisible();
+    await gmPage.locator('#front-message input[name="title"]').fill('Welcome Heroes');
+    await gmPage.locator('#front-message .wysiwyg-surface').click();
+    await gmPage.keyboard.type('Check out our weekly raid signups!');
+    await Promise.all([
+      gmPage.waitForNavigation({ waitUntil: 'networkidle' }),
+      gmPage.locator('#front-message button[type="submit"]').click(),
+    ]);
+
+    // Member sets a guild-only profile plug on /account
+    await memberPage.goto(`${BASE_URL}/account`);
+    await memberPage.locator('#profile-plug input[name="plug"]').fill('Free bags & tailoring crafts — whisper Lyra!');
+    await Promise.all([
+      memberPage.waitForNavigation({ waitUntil: 'networkidle' }),
+      memberPage.locator('#profile-plug button[type="submit"]').click(),
+    ]);
+
+    // Home page shows front page message above #activity AND hero review button
     await gmPage.goto(`${BASE_URL}/`);
+    await expect(gmPage.locator('#front-message')).toContainText('Check out our weekly raid signups!');
     const heroReviewBtn = gmPage.locator('.hero-actions button[data-copy-text*="/fb/"]');
     await expect(heroReviewBtn).toBeVisible();
     await expect(heroReviewBtn).toHaveAttribute('data-short-review-character', /.+/);
@@ -425,6 +453,7 @@ test.describe.serial('Full E2E Guild Flow (Mock Battle.net + Real Postgres + Rea
 
     await memberPage.goto(`${BASE_URL}/`);
     await expect(memberPage.locator('#activity').getByText('Crafted me a bag in Orgrimmar!')).toBeVisible();
+    await expect(memberPage.locator('#activity .activity-plug').first()).toContainText('Free bags & tailoring crafts — whisper Lyra!');
     await memberPage.locator('.notif-bell').click();
     await expect(memberPage.locator('.notif-dropdown')).toContainText('Wandering Stranger thanked Lyra Crafter');
     await memberPage.locator('[data-notif-mark-all]').click();

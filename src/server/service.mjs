@@ -24,7 +24,8 @@ import { sanitizeNewsHtml, stripHtmlText } from './sanitizeHtml.mjs';
 import { fetchForeverAhSnapshot, formatCopper, importBankTransactions, loadAhPriceMap, lookupMissingVendorPrices, prefetchVendorPrices, refreshGuildTransactionPrices, resolveGuildAhContext, saveFetchedCatalogItems } from './itemPrices.mjs';
 import { getOrCreateFeedbackShortUrl } from './feedbackLinks.mjs';
 import { rollupDonationTransactions } from './activityRollup.mjs';
-const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,news:[],macros:[],designatedBanks:[]});
+import { sanitizeProfilePlug } from './activityHighlights.mjs';
+const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
 const NO_PERMISSIONS = {approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false};
 function resolveRanks(state) {
@@ -147,7 +148,7 @@ async function findGuildBySlugOrId(db, slugOrId) {
 export async function getGuildNewsItem(guildId, newsId) {
   if (!guildId || !newsId) return null;
   const row = (await getPool().query(
-    `SELECT id, title, body, published_at AS "publishedAt", author_name AS "authorName"
+    `SELECT id, title, body, published_at AS "publishedAt", author_name AS "authorName", is_public AS "isPublic"
      FROM guild_news WHERE guild_id=$1 AND id=$2`,
     [guildId, newsId]
   )).rows[0];
@@ -159,6 +160,41 @@ export async function getGuildNewsItem(guildId, newsId) {
     html: sanitizeNewsHtml(row.body),
     publishedAt: row.publishedAt instanceof Date ? row.publishedAt.toISOString() : row.publishedAt,
     authorName: row.authorName,
+    isPublic: Boolean(row.isPublic),
+  };
+}
+export async function getPublicNewsItem(newsId) {
+  if (!newsId) return null;
+  const row = (await getPool().query(
+    `SELECT n.id, n.title, n.body, n.published_at AS "publishedAt", n.author_name AS "authorName", n.is_public AS "isPublic",
+            g.id AS "guildId", g.name AS "guildName", g.realm, g.region, g.display_name, g.logo_name, g.logo_mime, g.logo_updated_at
+     FROM guild_news n
+     JOIN guilds g ON g.id = n.guild_id
+     WHERE n.id=$1 AND n.is_public=true
+     LIMIT 1`,
+    [newsId]
+  )).rows[0];
+  if (!row) return null;
+  return {
+    item: {
+      id: row.id,
+      title: row.title,
+      body: row.body,
+      html: sanitizeNewsHtml(row.body),
+      publishedAt: row.publishedAt instanceof Date ? row.publishedAt.toISOString() : row.publishedAt,
+      authorName: row.authorName,
+      isPublic: true,
+    },
+    guild: guildSummary({
+      id: row.guildId,
+      name: row.guildName,
+      realm: row.realm,
+      region: row.region,
+      display_name: row.display_name,
+      logo_name: row.logo_name,
+      logo_mime: row.logo_mime,
+      logo_updated_at: row.logo_updated_at,
+    }),
   };
 }
 export async function getGuildFeedbackData(request, slugOrId) {
@@ -341,9 +377,9 @@ export async function getPortalData(request) {
     `SELECT count(*)::int AS count FROM account_notifications WHERE account_id=$1 AND read_at IS NULL`,
     [identity.id]
   )).rows[0]?.count ?? 0;
-  output.account = {id:identity.id,battleTag:identity.battleTag,role:activeGuildId ? (identity.role ?? null) : null,testAccount:identity.testAccount,charactersSyncedAt:identity.charactersSyncedAt instanceof Date ? identity.charactersSyncedAt.toISOString() : (identity.charactersSyncedAt ?? null),charactersSyncError:identity.charactersSyncError ?? null,email:identity.email ?? null,emailVerified:Boolean(identity.emailVerified),emailOptedOut:Boolean(identity.emailOptedOut),notifications:notifRows,unreadNotificationCount};
+  output.account = {id:identity.id,battleTag:identity.battleTag,role:activeGuildId ? (identity.role ?? null) : null,testAccount:identity.testAccount,charactersSyncedAt:identity.charactersSyncedAt instanceof Date ? identity.charactersSyncedAt.toISOString() : (identity.charactersSyncedAt ?? null),charactersSyncError:identity.charactersSyncError ?? null,email:identity.email ?? null,emailVerified:Boolean(identity.emailVerified),emailOptedOut:Boolean(identity.emailOptedOut),profilePlug:identity.profilePlug ?? null,notifications:notifRows,unreadNotificationCount};
   if (!activeGuildId) { output.characters = accountCharactersRaw.map(c => safeCharacter(c)); return output; }
-  const result = await getPool().query('SELECT id,name,realm,region,display_name,logo_name,logo_mime,logo_updated_at,motd_text,motd_updated_at,motd_updated_by,guild_info_text,guild_info_updated_at,guild_info_updated_by,roster_captured_at,guild_meta_captured_at,blizzard_guild_id FROM guilds WHERE id=$1',[activeGuildId]);
+  const result = await getPool().query('SELECT id,name,realm,region,display_name,logo_name,logo_mime,logo_updated_at,motd_text,motd_updated_at,motd_updated_by,guild_info_text,guild_info_updated_at,guild_info_updated_by,front_message_title,front_message_body,front_message_updated_at,front_message_updated_by,roster_captured_at,guild_meta_captured_at,blizzard_guild_id FROM guilds WHERE id=$1',[activeGuildId]);
   const guild = result.rows[0]; if (!guild) { output.characters = accountCharactersRaw.map(c => safeCharacter(c)); return output; }
   const state = await loadGuildState(getPool(), activeGuildId, guild);
   const activeGuildSlug = activeGuildId.startsWith('bnet:') ? activeGuildId.split(':').slice(2).join(':') : null;
@@ -402,6 +438,13 @@ export async function getPortalData(request) {
   output.ranks = resolveRanks(state);
   output.motd = state.motd ?? null;
   output.guildInfo = state.guildInfo ?? null;
+  output.frontMessage = guild.front_message_body ? {
+    title: guild.front_message_title || 'Guild announcement',
+    body: guild.front_message_body,
+    html: sanitizeNewsHtml(guild.front_message_body),
+    updatedAt: guild.front_message_updated_at instanceof Date ? guild.front_message_updated_at.toISOString() : (guild.front_message_updated_at ?? null),
+    updatedBy: guild.front_message_updated_by ?? null,
+  } : null;
   output.news = (Array.isArray(state.news) ? state.news : []).map(item => ({
     ...item,
     html: sanitizeNewsHtml(item.body)
@@ -568,6 +611,10 @@ export async function getPortalData(request) {
       reputationQualityClass: percentileQualityClass(m.reputationCount, positiveReps),
     };
   });
+  const plugRows = (await getPool().query(
+    `SELECT id, profile_plug AS "profilePlug" FROM accounts WHERE profile_plug IS NOT NULL AND btrim(profile_plug) <> ''`
+  )).rows;
+  const plugByAccountId = new Map(plugRows.map(r => [r.id, r.profilePlug]));
   const membersByAccount = new Map();
   for (const m of rosterWithAccount) {
     if (!m._ownerAccountId) continue;
@@ -589,7 +636,8 @@ export async function getPortalData(request) {
     const primaryCharacter = !isGuildPrimary && primaryPeer
       ? { id: primaryPeer.id, name: primaryPeer.name, level: primaryPeer.level, className: primaryPeer.className }
       : null;
-    return { ...m, isGuildPrimary, alts, primaryCharacter };
+    const profilePlug = _ownerAccountId ? (plugByAccountId.get(_ownerAccountId) ?? null) : null;
+    return { ...m, isGuildPrimary, alts, primaryCharacter, profilePlug };
   });
   const rosterIdByNorm = new Map(output.roster.map(m => [normalize(m.name), m.id]));
   const rosterById = new Map(output.roster.map(m => [m.id, m]));
@@ -649,6 +697,32 @@ export async function getPortalData(request) {
       }),
     { formatCopper }
   );
+  const plugForCharacter = (charId, charName) => {
+    const acctId = (charId ? accountIdByCharId.get(charId) : null)
+      ?? (charName ? accountIdByCharNorm.get(normalize(charName)) : null)
+      ?? null;
+    if (!acctId) return null;
+    const text = plugByAccountId.get(acctId);
+    if (!text) return null;
+    return { accountId: acctId, text };
+  };
+  const plugsForEntry = (entry) => {
+    const seenAccounts = new Set();
+    const out = [];
+    const addPlug = (charId, name) => {
+      const found = plugForCharacter(charId, name);
+      if (!found || seenAccounts.has(found.accountId)) return;
+      seenAccounts.add(found.accountId);
+      out.push({ name: name || 'Guild member', characterId: charId || null, text: found.text });
+    };
+    if (entry.kind === 'commendation') {
+      const recipients = entry.recipients?.length ? entry.recipients : [{ characterId: entry.characterId, characterName: entry.characterName }];
+      for (const r of recipients) addPlug(r.characterId, r.characterName);
+    } else if (entry.kind === 'donation') {
+      addPlug(entry.actorCharacterId, entry.actorName);
+    }
+    return out;
+  };
   output.activityFeed = [
     ...output.commendations.map(c => ({ kind: 'commendation', ...c })),
     ...rolledDonations,
@@ -691,7 +765,59 @@ export async function getPortalData(request) {
       note: r.note || null,
       createdAt: r.createdAt
     }))
-  ].sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+  ].map(entry => ({ ...entry, plugs: plugsForEntry(entry) }))
+    .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+  if (access.isGuildMaster) {
+    const loginRows = (await getPool().query(
+      `SELECT a.id,
+              a.battle_tag AS "battleTag",
+              a.test_account AS "testAccount",
+              a.terms_agreed_at AS "firstSignInAt",
+              a.last_sign_in_at AS "lastSignInAt",
+              a.last_seen_at AS "lastSeenAt",
+              a.characters_synced_at AS "charactersSyncedAt",
+              a.email_verified AS "emailVerified",
+              (a.email IS NOT NULL AND btrim(a.email) <> '') AS "hasEmail",
+              m.role AS "guildRole",
+              m.primary_character_id AS "primaryCharacterId",
+              count(s.id_hash) FILTER (WHERE s.expires_at > now())::int AS "activeSessions",
+              count(s.id_hash)::int AS "totalSessions"
+       FROM accounts a
+       LEFT JOIN memberships m ON m.account_id = a.id AND m.guild_id = $1 AND m.active = true
+       LEFT JOIN sessions s ON s.account_id = a.id
+       WHERE a.test_account = false OR a.id = $2
+       GROUP BY a.id, m.role, m.primary_character_id
+       ORDER BY COALESCE(a.last_seen_at, a.last_sign_in_at, a.characters_synced_at, a.terms_agreed_at) DESC NULLS LAST, a.battle_tag ASC`,
+      [guild.id, identity.id]
+    )).rows;
+    output.siteLogins = loginRows.map(row => {
+      const peers = membersByAccount.get(row.id) ?? [];
+      const primaryPeer = (row.primaryCharacterId ? rosterById.get(row.primaryCharacterId) : null)
+        ?? [...peers].sort((a, b) => (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name))[0]
+        ?? null;
+      const toIso = (v) => (v instanceof Date ? v.toISOString() : (v ?? null));
+      const fallbackSignIn = row.lastSignInAt ?? row.charactersSyncedAt ?? row.firstSignInAt;
+      return {
+        id: row.id,
+        battleTag: row.battleTag,
+        testAccount: Boolean(row.testAccount),
+        guildRole: row.guildRole ?? (peers.length > 0 ? 'member' : null),
+        primaryCharacterId: primaryPeer?.id ?? null,
+        primaryCharacterName: primaryPeer?.name ?? null,
+        guildRank: primaryPeer?.guildRank ?? null,
+        guildRankIndex: primaryPeer?.guildRankIndex ?? null,
+        characters: peers.map(p => ({ id: p.id, name: p.name, level: p.level, className: p.className })),
+        hasEmail: Boolean(row.hasEmail),
+        emailVerified: Boolean(row.emailVerified),
+        activeSessions: Number(row.activeSessions ?? 0),
+        totalSessions: Number(row.totalSessions ?? 0),
+        createdAt: toIso(row.firstSignInAt ?? row.charactersSyncedAt),
+        lastSignInAt: toIso(fallbackSignIn),
+        lastSeenAt: toIso(row.lastSeenAt ?? fallbackSignIn),
+        charactersSyncedAt: toIso(row.charactersSyncedAt),
+      };
+    });
+  }
   const rawBank = visibleBank(state,identity.id);
   const bankItemIds = [...new Set(rawBank.map(i => i.itemId).filter(id => Number.isSafeInteger(id) && id > 0))];
   const catalogRows = bankItemIds.length
@@ -811,6 +937,19 @@ export async function handleAction(request, address) {
     });
   }
   const origin = process.env.APP_ORIGIN || new URL(request.url).origin;
+  if (body.action === 'save-profile-plug') {
+    const db = getPool();
+    const acct = await getIdentity(request, db);
+    need(acct, 'Sign in before using this action.', 401);
+    const hasGuildMembership = (await db.query(
+      `SELECT 1 FROM memberships WHERE account_id=$1 AND active=true LIMIT 1`,
+      [acct.id]
+    )).rowCount > 0;
+    need(hasGuildMembership, 'Only verified guild members can set a profile plug.', 403);
+    const plug = sanitizeProfilePlug(typeof body.plug === 'string' ? body.plug : '');
+    await db.query('UPDATE accounts SET profile_plug=$2 WHERE id=$1', [acct.id, plug || null]);
+    return { ok: true, message: plug ? 'Saved your profile plug.' : 'Cleared your profile plug.' };
+  }
   if (body.action === 'shorten-review-link') {
     const db = getPool();
     const acct = await getIdentity(request, db);
@@ -1278,10 +1417,36 @@ export async function handleAction(request, address) {
         `UPDATE guilds SET motd_text=$2,motd_updated_at=$3,motd_updated_by=$4,guild_info_text=$5,guild_info_updated_at=$6,guild_info_updated_by=$7 WHERE id=$1`,
         [guild.id,motdText || null,motdText ? now : null,motdText ? author : null,infoText || null,infoText ? now : null,infoText ? author : null]
       );
+    } else if (body.action === 'save-front-message') {
+      requirePermission('manageAnnouncements', 'Your selected character cannot update the front page message.');
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      const rawContent = typeof body.body === 'string' ? body.body.trim() : '';
+      need(title.length <= 120 && !/[\x00-\x1f]/.test(title), 'Message title must be 120 characters or fewer.', 400);
+      need(!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(rawContent), 'Message contains unsupported control characters.', 400);
+      need(rawContent.length <= 40000, 'Formatted message HTML is too large.', 400);
+      const sanitized = sanitizeNewsHtml(rawContent);
+      const visibleText = stripHtmlText(sanitized);
+      need(visibleText.length > 0, 'Enter a front page message.', 400);
+      need(visibleText.length <= 4000, `Front page message is too long (${visibleText.length.toLocaleString()} / 4,000 characters).`, 400);
+      need(sanitized.length <= 24000, 'Formatted message HTML is too large after sanitization.', 400);
+      const authorName = access.selected?.name || account.battleTag;
+      await db.query(
+        `UPDATE guilds SET front_message_title=$2, front_message_body=$3, front_message_updated_at=now(), front_message_updated_by=$4 WHERE id=$1`,
+        [guild.id, title || 'Guild announcement', sanitized, authorName]
+      );
+      return { ok: true, message: 'Front page message saved.' };
+    } else if (body.action === 'clear-front-message') {
+      requirePermission('manageAnnouncements', 'Your selected character cannot update the front page message.');
+      await db.query(
+        `UPDATE guilds SET front_message_title=NULL, front_message_body=NULL, front_message_updated_at=NULL, front_message_updated_by=NULL WHERE id=$1`,
+        [guild.id]
+      );
+      return { ok: true, message: 'Front page message cleared.' };
     } else if (body.action === 'publish-news' || body.action === 'edit-news') {
       requirePermission('manageAnnouncements','Your selected character cannot manage guild news.');
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       const rawContent = typeof body.body === 'string' ? body.body.trim() : '';
+      const isPublic = body.isPublic === true || body.isPublic === 'true' || body.isPublic === '1';
       need(title.length > 0,'Enter a news title.',400);
       need(title.length <= 120,`News title must be 120 characters or fewer (currently ${title.length}).`,400);
       need(!/[\x00-\x1f]/.test(title),'News title contains unsupported control characters.',400);
@@ -1295,12 +1460,12 @@ export async function handleAction(request, address) {
       need(sanitized.length <= 24000,'Formatted news HTML is too large after sanitization (max 24,000 characters).',400);
       if (body.action === 'edit-news') {
         need(typeof body.id === 'string' && body.id.trim().length > 0,'Choose a news post to edit.',400);
-        const updated = await db.query('UPDATE guild_news SET title=$3, body=$4 WHERE id=$1 AND guild_id=$2',[body.id.trim(),guild.id,title,sanitized]);
+        const updated = await db.query('UPDATE guild_news SET title=$3, body=$4, is_public=$5 WHERE id=$1 AND guild_id=$2',[body.id.trim(),guild.id,title,sanitized,isPublic]);
         need(updated.rowCount > 0,'That news post could not be found.',404);
       } else {
         const newsId = randomUUID();
         const authorName = access.selected?.name || account.battleTag;
-        await db.query('INSERT INTO guild_news(id,guild_id,title,body,published_at,author_name) VALUES($1,$2,$3,$4,now(),$5)',[newsId,guild.id,title,sanitized,authorName]);
+        await db.query('INSERT INTO guild_news(id,guild_id,title,body,published_at,author_name,is_public) VALUES($1,$2,$3,$4,now(),$5,$6)',[newsId,guild.id,title,sanitized,authorName,isPublic]);
         postCommit.push(() => notifyNewsPublished({ guildId: guild.id, guildName: guild.display_name || guild.name, newsId, title, excerpt: visibleText, authorName, authorAccountId: account.id, origin }));
       }
     } else if (body.action === 'delete-news') {

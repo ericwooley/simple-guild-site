@@ -1,0 +1,5 @@
+ALTER TABLE guild_news ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE guilds ADD COLUMN IF NOT EXISTS front_message_title TEXT;
+ALTER TABLE guilds ADD COLUMN IF NOT EXISTS front_message_body TEXT;
+ALTER TABLE guilds ADD COLUMN IF NOT EXISTS front_message_updated_at TIMESTAMPTZ;
+ALTER TABLE guilds ADD COLUMN IF NOT EXISTS front_message_updated_by TEXT;

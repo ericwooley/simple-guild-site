@@ -7,6 +7,8 @@ import CommendationForm from '../components/CommendationForm.astro';
 import ActivityItem from '../components/ActivityItem.astro';
 import Pagination from '../components/Pagination.astro';
 import { getPortalData } from '../server/service.mjs';
+import { buildActivityHighlights } from '../server/activityHighlights.mjs';
+import { formatCopper } from '../server/itemPrices.mjs';
 
 const { account, guild, characters, roster, activityFeed, isGuildMaster } = await getPortalData(Astro.request);
 const q = Astro.url.searchParams.get('q')?.trim() || '';
@@ -83,6 +85,10 @@ const totalPages = Math.max(1, Math.ceil(entries.length / pageSize));
 const rawPage = Number(Astro.url.searchParams.get('page') || '1');
 const page = Number.isSafeInteger(rawPage) && rawPage >= 1 ? Math.min(rawPage, totalPages) : 1;
 const pageEntries = entries.slice((page - 1) * pageSize, page * pageSize);
+const highlightsPeriodLabel = range === 'today' ? 'Today' : range === '7d' ? 'Last 7 days' : range === '30d' ? 'Last 30 days' : range === 'month' ? 'This month' : (fromDate || toDate ? `${fromDate || 'Start'} to ${toDate || 'Now'}` : 'Filtered view');
+const activityHighlightsText = isGuildMaster
+  ? buildActivityHighlights(entries, { guildName: guild?.name || 'Band of the Helping Hand', days: 0, label: highlightsPeriodLabel, formatCopper })
+  : '';
 
 const buildUrl = (overrides: Record<string, string | number | null> = {}) => {
   const params = new URLSearchParams();
@@ -110,7 +116,12 @@ const buildUrl = (overrides: Record<string, string | number | null> = {}) => {
 <Layout title="Activity feed" account={account} guild={guild} characters={characters} isGuildMaster={isGuildMaster}>
   <div class="page-heading">
     <h1>Activity feed</h1>
-    {account && <span class="badge">{entries.length} {entries.length === 1 ? 'entry' : 'entries'}</span>}
+    <div class="row-actions">
+      {isGuildMaster && activityHighlightsText && (
+        <button type="button" class="arcane-btn arcane-btn-secondary" data-copy-text={activityHighlightsText}>Copy highlights</button>
+      )}
+      {account && <span class="badge">{entries.length} {entries.length === 1 ? 'entry' : 'entries'}</span>}
+    </div>
   </div>
   {!account ? <SignInGate /> : <>
     {eligibleMembers.length > 0 && (

@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildActivityHighlights, sanitizeProfilePlug, tokenizePlugText } from '../src/server/activityHighlights.mjs';
+
+test('sanitizeProfilePlug normalizes whitespace and enforces 160-char cap', () => {
+  assert.equal(sanitizeProfilePlug('  Free bags!\n\tWhisper me  '), 'Free bags! Whisper me');
+  assert.equal(sanitizeProfilePlug('a'.repeat(200)).length, 160);
+});
+
+test('tokenizePlugText safely splits URLs from plain text and strips trailing punctuation', () => {
+  const tokens = tokenizePlugText('Check out https://twitch.tv/omaroon, free crafts!');
+  assert.deepEqual(tokens, [
+    { type: 'text', value: 'Check out ' },
+    { type: 'link', value: 'https://twitch.tv/omaroon', href: 'https://twitch.tv/omaroon' },
+    { type: 'text', value: ',' },
+    { type: 'text', value: ' free crafts!' },
+  ]);
+  // Non-http schemes remain plain text
+  const jsTokens = tokenizePlugText('javascript:alert(1)');
+  assert.deepEqual(jsTokens, [{ type: 'text', value: 'javascript:alert(1)' }]);
+});
+
+test('buildActivityHighlights summarizes helpers, donors, and recent thank-you notes', () => {
+  const now = Date.parse('2026-11-28T20:00:00Z');
+  const feed = [
+    {
+      kind: 'commendation',
+      authorName: 'Stranger',
+      recipients: [{ characterName: 'Lyra Crafter' }],
+      message: 'Crafted me a bag in Orgrimmar!',
+      createdAt: '2026-11-28T18:00:00Z',
+    },
+    {
+      kind: 'donation',
+      actorName: 'Roldand Redwater',
+      totalVendorCopper: 15000,
+      createdAt: '2026-11-28T17:00:00Z',
+    },
+    {
+      kind: 'donation',
+      actorName: 'Alliance Auction House',
+      totalVendorCopper: 999999,
+      createdAt: '2026-11-28T17:00:00Z',
+    },
+    {
+      kind: 'commendation',
+      authorName: 'OldPlayer',
+      recipients: [{ characterName: 'OldHelper' }],
+      message: 'Long ago',
+      createdAt: '2026-10-01T12:00:00Z',
+    },
+  ];
+
+  const out = buildActivityHighlights(feed, {
+    guildName: 'Band of the Helping Hand',
+    days: 7,
+    nowMs: now,
+    formatCopper: (c) => `${Math.floor(c / 10000)}g ${Math.floor((c % 10000) / 100)}s`,
+  });
+  assert.match(out, /Band of the Helping Hand — Activity Highlights \(Last 7 days\)/);
+  assert.match(out, /Helping hands: 1 thank-you note/);
+  assert.match(out, /Guild bank donations: 1 donation \(1g 50s\)/);
+  assert.match(out, /Lyra Crafter — 1 thank-you/);
+  assert.match(out, /Roldand Redwater — 1g 50s/);
+  assert.match(out, /Stranger thanked Lyra Crafter: "Crafted me a bag in Orgrimmar!"/);
+  assert.doesNotMatch(out, /Alliance Auction House/);
+  assert.doesNotMatch(out, /OldHelper/);
+});
