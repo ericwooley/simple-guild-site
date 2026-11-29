@@ -32,28 +32,51 @@ local function printLocal(msg)
     end
 end
 
-function H.PostRecap(period, previewOnly)
-    local key = "7"
+local selectedRecapKey = "7"
+
+local RECAP_PERIODS = {
+    { key = "1", label = "24h", width = 64 },
+    { key = "7", label = "7d", width = 64 },
+    { key = "30", label = "30d", width = 64 },
+    { key = "0", label = "All time", width = 88 },
+}
+
+local function normalizeRecapKey(period)
     local p = type(period) == "string" and period:lower() or ""
     if p == "1" or p == "24h" or p == "day" then
-        key = "1"
+        return "1"
     elseif p == "30" or p == "30d" or p == "month" then
-        key = "30"
+        return "30"
+    elseif p == "0" or p == "all" or p == "alltime" or p == "all-time" then
+        return "0"
     end
+    return "7"
+end
+
+local function recapLabel(key)
+    if key == "1" then return "24h" end
+    if key == "30" then return "30d" end
+    if key == "0" then return "All-time" end
+    return "7d"
+end
+
+function H.PostRecap(period, previewOnly)
+    local key = normalizeRecapKey(period)
+    local labelText = recapLabel(key)
     local data = type(HelpingHand_SyncedRecap) == "table" and HelpingHand_SyncedRecap or nil
     local lines = data and type(data[key]) == "table" and data[key] or nil
     if not lines or #lines == 0 then
-        local msg = "No synced " .. key .. "d recap found yet. Sync in the desktop app, then /reload."
+        local msg = "No synced " .. labelText .. " recap found yet. Sync in the desktop app, then /reload."
         printLocal(msg)
         if status then status:SetText(msg) end
         return false, msg
     end
     if previewOnly then
-        printLocal("Preview (" .. key .. "d recap, " .. #lines .. " parts):")
+        printLocal("Preview (" .. labelText .. " recap, " .. #lines .. " parts):")
         for _, line in ipairs(lines) do
             printLocal("/g " .. tostring(line))
         end
-        if status then status:SetText("Previewed " .. #lines .. " recap part(s) in your chat window.") end
+        if status then status:SetText("Previewed " .. #lines .. " " .. labelText .. " recap part(s) in your chat window.") end
         return true
     end
     local sendChat = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
@@ -83,7 +106,7 @@ function H.PostRecap(period, previewOnly)
             end)
         end
     end
-    local doneMsg = "Posting " .. #lines .. " recap part(s) to guild chat."
+    local doneMsg = "Posting " .. #lines .. " " .. labelText .. " recap part(s) to guild chat."
     printLocal(doneMsg)
     if status then status:SetText(doneMsg) end
     return true, doneMsg
@@ -112,15 +135,49 @@ local function tab(name)
         local info = H.BankSyncStatus and H.BankSyncStatus() or { summary = "Ready.", lines = {} }
         label(content, "Bank status: " .. (info.summary or "Ready."), 0, 0)
         local detailText = #(info.lines or {}) > 0 and table.concat(info.lines, "\n") or "No native bank scans recorded yet."
-        label(content, detailText, 0, -34)
-        label(content, "Opening bank, mail, or trades on a gbank alt records inventory & donations.", 0, -118)
-        local recapCount = type(HelpingHand_SyncedRecap) == "table" and type(HelpingHand_SyncedRecap["7"]) == "table" and #HelpingHand_SyncedRecap["7"] or 0
-        local recapInfo = recapCount > 0 and ("7d guild chat recap ready (" .. recapCount .. " part" .. (recapCount == 1 and "" or "s") .. "). Or type /hh recap") or "No recap synced yet. Sync in desktop app, then /reload."
-        label(content, recapInfo, 0, -146)
+        label(content, detailText, 0, -28)
+        label(content, "Opening bank, mail, or trades on a gbank alt records inventory & donations.", 0, -82)
+
+        local recapInfoLabel = label(content, "", 0, -144)
+        local periodButtons = {}
+        local postBtn
+        local function refreshRecapControls()
+            for _, p in ipairs(RECAP_PERIODS) do
+                local btn = periodButtons[p.key]
+                if btn then
+                    if p.key == selectedRecapKey then btn:LockHighlight() else btn:UnlockHighlight() end
+                end
+            end
+            local lbl = recapLabel(selectedRecapKey)
+            local lines = type(HelpingHand_SyncedRecap) == "table" and type(HelpingHand_SyncedRecap[selectedRecapKey]) == "table" and HelpingHand_SyncedRecap[selectedRecapKey] or nil
+            local count = lines and #lines or 0
+            if count > 0 then
+                recapInfoLabel:SetText(lbl .. " recap ready (" .. count .. " part" .. (count == 1 and "" or "s") .. "). Or /hh recap [24h|7d|30d|all]")
+            else
+                recapInfoLabel:SetText("No " .. lbl .. " recap synced yet. Sync in desktop app, then /reload.")
+            end
+            if postBtn then
+                postBtn:SetText("Post " .. lbl .. " Recap")
+            end
+        end
+
+        local px = 0
+        for _, p in ipairs(RECAP_PERIODS) do
+            local key = p.key
+            local btn = button(content, p.label, px, -110, function()
+                selectedRecapKey = key
+                refreshRecapControls()
+            end, p.width)
+            btn:SetHeight(24)
+            periodButtons[key] = btn
+            px = px + p.width + 6
+        end
+
         button(content, "Capture guild data", 0, -184, function() capture(true) end, 168)
-        button(content, "Post 7d Recap to /g", 178, -184, function() H.PostRecap("7", false) end, 178)
-        button(content, "Preview Recap", 366, -184, function() H.PostRecap("7", true) end, 146)
-        status:SetText("Use /hh recap [24h|7d|30d|preview] anytime. Drag HH icon to move.")
+        postBtn = button(content, "Post 7d Recap", 178, -184, function() H.PostRecap(selectedRecapKey, false) end, 178)
+        button(content, "Preview Recap", 366, -184, function() H.PostRecap(selectedRecapKey, true) end, 146)
+        refreshRecapControls()
+        status:SetText("Use /hh recap [24h|7d|30d|all] [preview] anytime. Drag HH icon to move.")
     end
 end
 
@@ -214,12 +271,18 @@ function H.Toggle(msg)
     end
     if cmd then cmd = cmd:lower() end
     if cmd == "recap" then
-        local a = type(arg) == "string" and arg:lower():match("^%s*(%S+)") or ""
-        if a == "preview" then
-            H.PostRecap("7", true)
-        else
-            H.PostRecap(a ~= "" and a or "7", false)
+        local previewOnly = false
+        local periodArg = nil
+        if type(arg) == "string" then
+            for token in arg:lower():gmatch("%S+") do
+                if token == "preview" or token == "test" then
+                    previewOnly = true
+                elseif not periodArg then
+                    periodArg = token
+                end
+            end
         end
+        H.PostRecap(periodArg or selectedRecapKey or "7", previewOnly)
         return
     end
     if cmd == "icon" then

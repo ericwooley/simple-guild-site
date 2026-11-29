@@ -1033,6 +1033,7 @@ export async function getGuildRecapData(request) {
       '1': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 1, formatCopper })),
       '7': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 7, formatCopper })),
       '30': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 30, formatCopper })),
+      '0': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 0, formatCopper })),
     },
   };
 }
