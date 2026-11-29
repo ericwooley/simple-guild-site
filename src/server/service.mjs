@@ -24,7 +24,7 @@ import { sanitizeNewsHtml, stripHtmlText } from './sanitizeHtml.mjs';
 import { fetchForeverAhSnapshot, formatCopper, importBankTransactions, loadAhPriceMap, lookupMissingVendorPrices, prefetchVendorPrices, refreshGuildTransactionPrices, resolveGuildAhContext, saveFetchedCatalogItems } from './itemPrices.mjs';
 import { getOrCreateFeedbackShortUrl } from './feedbackLinks.mjs';
 import { rollupDonationTransactions } from './activityRollup.mjs';
-import { sanitizeProfilePlug } from './activityHighlights.mjs';
+import { buildGuildChatHighlights, sanitizeProfilePlug } from './activityHighlights.mjs';
 import { buildBankAnalytics } from './bankAnalytics.mjs';
 const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
@@ -1018,6 +1018,23 @@ async function computeCommendationAwards(db, guildId, authorAccountId, authorLev
     awards.set(target.id, points);
   }
   return awards;
+}
+export async function getGuildRecapData(request) {
+  const data = await getPortalData(request);
+  need(data.account, 'Sign in before fetching guild recaps.', 401);
+  need(data.guild, 'Verify your guild membership before fetching guild recaps.', 403);
+  const guildName = data.guild.name || 'Band of the Helping Hand';
+  const stripSlashG = (lines) => (lines || []).map(l => String(l || '').replace(/^\/g\s+/i, '').trim()).filter(Boolean);
+  return {
+    ok: true,
+    updatedAt: Math.floor(Date.now() / 1000),
+    guildName,
+    recaps: {
+      '1': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 1, formatCopper })),
+      '7': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 7, formatCopper })),
+      '30': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 30, formatCopper })),
+    },
+  };
 }
 export async function handleAction(request, address) {
   requireOrigin(request);

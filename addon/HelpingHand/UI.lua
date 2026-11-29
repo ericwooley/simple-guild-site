@@ -26,6 +26,55 @@ local function clear()
     for _, region in ipairs({content:GetRegions()}) do region:Hide() end
 end
 
+local function printLocal(msg)
+    if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+        DEFAULT_CHAT_FRAME:AddMessage("|cffd4af55[Helping Hand]|r " .. tostring(msg))
+    end
+end
+
+function H.PostRecap(period, previewOnly)
+    local key = "7"
+    local p = type(period) == "string" and period:lower() or ""
+    if p == "1" or p == "24h" or p == "day" then
+        key = "1"
+    elseif p == "30" or p == "30d" or p == "month" then
+        key = "30"
+    end
+    local data = type(HelpingHand_SyncedRecap) == "table" and HelpingHand_SyncedRecap or nil
+    local lines = data and type(data[key]) == "table" and data[key] or nil
+    if not lines or #lines == 0 then
+        local msg = "No synced " .. key .. "d recap found yet. Sync in the desktop app, then /reload."
+        printLocal(msg)
+        if status then status:SetText(msg) end
+        return false, msg
+    end
+    if previewOnly then
+        printLocal("Preview (" .. key .. "d recap, " .. #lines .. " parts):")
+        for _, line in ipairs(lines) do
+            printLocal("/g " .. tostring(line))
+        end
+        if status then status:SetText("Previewed " .. #lines .. " recap part(s) in your chat window.") end
+        return true
+    end
+    if type(SendChatMessage) ~= "function" then
+        printLocal("SendChatMessage is unavailable.")
+        return false
+    end
+    for i, line in ipairs(lines) do
+        local text = tostring(line)
+        if i == 1 or not (C_Timer and C_Timer.After) then
+            SendChatMessage(text, "GUILD")
+        else
+            C_Timer.After((i - 1) * 0.7, function()
+                SendChatMessage(text, "GUILD")
+            end)
+        end
+    end
+    local doneMsg = "Posting " .. #lines .. " recap part(s) to guild chat."
+    if status then status:SetText(doneMsg) end
+    return true, doneMsg
+end
+
 local function capture(guild)
     local _, message = H.Capture(guild)
     status:SetText(message)
@@ -50,9 +99,14 @@ local function tab(name)
         label(content, "Bank status: " .. (info.summary or "Ready."), 0, 0)
         local detailText = #(info.lines or {}) > 0 and table.concat(info.lines, "\n") or "No native bank scans recorded yet."
         label(content, detailText, 0, -34)
-        label(content, "Opening bank, mail, or trades on a gbank alt records inventory & donations.", 0, -132)
-        button(content, "Capture guild data", 0, -184, function() capture(true) end)
-        status:SetText("Use /reload after capture. Drag the HH status icon anywhere on screen.")
+        label(content, "Opening bank, mail, or trades on a gbank alt records inventory & donations.", 0, -118)
+        local recapCount = type(HelpingHand_SyncedRecap) == "table" and type(HelpingHand_SyncedRecap["7"]) == "table" and #HelpingHand_SyncedRecap["7"] or 0
+        local recapInfo = recapCount > 0 and ("7d guild chat recap ready (" .. recapCount .. " part" .. (recapCount == 1 and "" or "s") .. "). Or type /hh recap") or "No recap synced yet. Sync in desktop app, then /reload."
+        label(content, recapInfo, 0, -146)
+        button(content, "Capture guild data", 0, -184, function() capture(true) end, 168)
+        button(content, "Post 7d Recap to /g", 178, -184, function() H.PostRecap("7", false) end, 178)
+        button(content, "Preview Recap", 366, -184, function() H.PostRecap("7", true) end, 146)
+        status:SetText("Use /hh recap [24h|7d|30d|preview] anytime. Drag HH icon to move.")
     end
 end
 
@@ -140,7 +194,17 @@ end
 
 function H.Toggle(msg)
     H.Initialize()
-    local cmd = type(msg) == "string" and msg:match("^%s*(%S+)") or nil
+    local cmd, arg = type(msg) == "string" and msg:match("^%s*(%S+)%s*(.*)$") or nil, nil
+    if cmd then cmd = cmd:lower() end
+    if cmd == "recap" then
+        local a = type(arg) == "string" and arg:lower():match("^%s*(%S+)") or ""
+        if a == "preview" then
+            H.PostRecap("7", true)
+        else
+            H.PostRecap(a ~= "" and a or "7", false)
+        end
+        return
+    end
     if cmd == "icon" then
         H.InitStatusIcon()
         if statusIcon then

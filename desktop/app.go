@@ -536,6 +536,8 @@ func (a *App) syncInternal(onlyIfChanged bool) (BridgeStatus, error) {
 		a.emitStatus(status)
 		return status, err
 	}
+	// Refresh the addon's in-game guild chat recap file (best-effort; never fails the main sync).
+	_ = fetchAndWriteRecap(siteURL, sessionVal, token, filePath)
 
 	charCount := 0
 	if list, ok := payload["characters"].([]any); ok {

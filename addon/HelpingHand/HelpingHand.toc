@@ -2,10 +2,11 @@
 ## Title: Helping Hand
 ## Notes: Guild website sync
 ## Author: Band of the Helping Hand
-## Version: 0.1.1
+## Version: 0.1.2
 ## SavedVariables: HelpingHandDB
 ## OptionalDeps: TOGBankClassic
 Core.lua
+SyncData.lua
 Collect.lua
 GuildBank.lua
 UI.lua
