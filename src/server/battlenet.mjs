@@ -708,20 +708,28 @@ export async function fetchBattleNetGuildProfessions(roster, region, accessToken
     const batch = candidates.slice(i, i + 8);
     const results = await Promise.all(batch.map(async member => {
       const expectedBlizzardId = extractBlizzardIdFromRowId(member.id);
-      if (!expectedBlizzardId) return { member, profs: null, profsComplete: false, avatarUrl: null, renderUrl: null };
-      const slug = encodeURIComponent(member.slug || characterSlug(member.name));
+      const memberSlug = member.slug || characterSlug(member.name);
+      if (!memberSlug) return { member, profs: null, profsComplete: false, avatarUrl: null, renderUrl: null };
+      const expectedSlug = characterSlug(member.name);
+      const slug = encodeURIComponent(memberSlug);
       const [profs, media] = await Promise.all([
         fetchJson(`${base}/profile/wow/character/${slug}/professions?${qs}`, headers, fetcher),
         fetchJson(`${base}/profile/wow/character/${slug}/character-media?${qs}`, headers, fetcher)
       ]);
-      const mediaCharId = positiveInt(media?.character?.id);
-      const mediaValid = Boolean(media && typeof media === 'object' && mediaCharId === expectedBlizzardId);
+      const matchesChar = (respChar) => {
+        if (!respChar || typeof respChar !== 'object') return false;
+        const respId = positiveInt(respChar.id);
+        if (expectedBlizzardId) return Boolean(respId && respId === expectedBlizzardId);
+        if (!respId) return false;
+        const respName = typeof respChar.name === 'string' ? respChar.name : '';
+        return Boolean(respName && (characterSlug(respName) === expectedSlug || characterSlug(respName) === memberSlug));
+      };
+      const mediaValid = Boolean(media && typeof media === 'object' && matchesChar(media.character));
       const mediaUrls = mediaValid ? extractCharacterMedia(media) : { avatarUrl: null, renderUrl: null };
       const hasPrimary = Array.isArray(profs?.primaries);
       const hasSecondary = Array.isArray(profs?.secondaries);
-      const respCharId = positiveInt(profs?.character?.id);
-      const idMatches = Boolean(respCharId && respCharId === expectedBlizzardId);
-      const valid = idMatches && profs && typeof profs === 'object' && (hasPrimary || hasSecondary);
+      const idMatches = Boolean(profs && typeof profs === 'object' && matchesChar(profs.character));
+      const valid = idMatches && (hasPrimary || hasSecondary);
       if (!valid) {
         return { member, profs: null, profsComplete: false, ...mediaUrls };
       }
@@ -755,7 +763,9 @@ export async function applyBattleNetGuildProfessions(db, guildId, fetchedResults
     // Match strictly to the current roster under the guild lock (never create rows for departed members or overwrite ranks)
     const currentRoster = rosterById.get(member.id);
     if (!currentRoster) continue;
-    let char = state.characters.find(c => c.id === currentRoster.id);
+    const rosterNormName = String(currentRoster.name || '').trim().toLowerCase();
+    let char = state.characters.find(c => c.id === currentRoster.id)
+      ?? state.characters.find(c => c.active !== false && String(c.name || '').trim().toLowerCase() === rosterNormName);
     if (char && char.active === false) continue;
     if (!char) {
       char = {
