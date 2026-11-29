@@ -201,7 +201,7 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
     <MacroBuilder guildName={guildDisplayName} siteOrigin={siteOrigin} sampleCharacter={characters.find(c => c.isMain)?.name || characters[0]?.name || 'Omaron Skyflame'} />
     <ActionForm action="add-macro" label="Add macro" class="stacked-form">
       <label>Macro title<input name="title" maxlength="80" required placeholder="e.g., Ask for a helping-hand review" /></label>
-      <label>Macro text (WoW in-game macro limit is 255 characters)<textarea name="body" rows="3" maxlength="500" required placeholder="/s Glad to lend a hand, traveler! Leave a kind word in the {{guild}} ledger: {{short-link}}"></textarea></label>
+      <label>Macro text (WoW in-game macro limit is 255 characters)<textarea name="body" rows="3" maxlength="500" required placeholder="/s Glad to lend a hand, traveler! Leave a kind word in the {{guild}} ledger. (( {{domain}} ))"></textarea></label>
     </ActionForm>
     <div class="macro-list" style="margin-top: 16px;">
       {!hasCustomReviewMacro && (

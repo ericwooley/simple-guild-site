@@ -4,13 +4,18 @@ const SHORT_LINK_VAR_RE = /\{\{\s*(?:short[-_]?link|review[-_]?link|link|url)\s*
 const CHARACTER_VAR_RE = /\{\{\s*(?:character|character[-_]?name|name)\s*\}\}/gi;
 const GUILD_VAR_RE = /\{\{\s*(?:guild|guild[-_]?name)\s*\}\}/gi;
 const SITE_VAR_RE = /\{\{\s*(?:site|site[-_]?url)\s*\}\}/gi;
+const DOMAIN_VAR_RE = /\{\{\s*domain\s*\}\}/gi;
 
 export const DEFAULT_REVIEW_MACRO_TITLE = 'Ask for a helping-hand review';
-export const DEFAULT_REVIEW_MACRO_TEMPLATE = "/s Glad to lend a hand, traveler! If my aid served you well, I'd be honored by a kind word in the {{guild}} ledger: {{short-link}}";
+export const DEFAULT_REVIEW_MACRO_TEMPLATE = "/s Glad to lend a hand, traveler! If my aid served you well, I'd be honored by a kind word in the {{guild}} ledger. (( {{domain}} ))";
 
 export function macroUsesShortLink(template) {
   SHORT_LINK_VAR_RE.lastIndex = 0;
   return SHORT_LINK_VAR_RE.test(String(template || ''));
+}
+
+function siteDomain(siteOrigin) {
+  return String(siteOrigin || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
 }
 
 export function renderMacroTemplate(template, { shortLink = '', characterName = '', guildName = '', siteOrigin = '' } = {}) {
@@ -18,6 +23,7 @@ export function renderMacroTemplate(template, { shortLink = '', characterName = 
     .replace(SHORT_LINK_VAR_RE, String(shortLink || ''))
     .replace(CHARACTER_VAR_RE, String(characterName || ''))
     .replace(GUILD_VAR_RE, String(guildName || ''))
+    .replace(DOMAIN_VAR_RE, siteDomain(siteOrigin))
     .replace(SITE_VAR_RE, String(siteOrigin || ''));
 }
 
@@ -26,6 +32,7 @@ export function renderMacroCopyTemplate(template, { characterName = '', guildNam
     .replace(SHORT_LINK_VAR_RE, '{{URL}}')
     .replace(CHARACTER_VAR_RE, String(characterName || ''))
     .replace(GUILD_VAR_RE, String(guildName || ''))
+    .replace(DOMAIN_VAR_RE, siteDomain(siteOrigin))
     .replace(SITE_VAR_RE, String(siteOrigin || ''));
 }
 

@@ -5,13 +5,15 @@ interface Props {
   sampleCharacter?: string;
 }
 const { guildName, siteOrigin, sampleCharacter = 'Omaron Skyflame' } = Astro.props;
+const siteDomain = siteOrigin.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
 const variables = [
-  { token: '{{short-link}}', desc: 'Member’s personal review short URL (e.g. https://is.gd/j6ciiD)', sample: 'https://is.gd/j6ciiD' },
-  { token: '{{character}}', desc: `Member’s primary guild character name (e.g. ${sampleCharacter})`, sample: sampleCharacter },
+  { token: '{{domain}}', desc: `Clean guild domain (${siteDomain})`, sample: siteDomain },
   { token: '{{guild}}', desc: `Guild name (${guildName})`, sample: guildName },
-  { token: '{{site}}', desc: `Guild portal URL (${siteOrigin})`, sample: siteOrigin },
+  { token: '{{character}}', desc: `Member’s primary guild character name (e.g. ${sampleCharacter})`, sample: sampleCharacter },
+  { token: '{{site}}', desc: `Full guild URL (${siteOrigin})`, sample: siteOrigin },
+  { token: '{{short-link}}', desc: 'Optional personal review short URL (https://is.gd/...)', sample: 'https://is.gd/j6ciiD' },
 ];
-const defaultMessage = "Glad to lend a hand, traveler! If my aid served you well, I'd be honored by a kind word in the {{guild}} ledger: {{short-link}}";
+const defaultMessage = "Glad to lend a hand, traveler! If my aid served you well, I'd be honored by a kind word in the {{guild}} ledger. (( {{domain}} ))";
 ---
 <div class="macro-tools" data-macro-tools data-guild-name={guildName} data-site-origin={siteOrigin} data-sample-char={sampleCharacter}>
   <div class="macro-var-ref" aria-label="Available macro variables">
@@ -122,11 +124,13 @@ const defaultMessage = "Glad to lend a hand, traveler! If my aid served you well
     const escapeLua = (s: string) =>
       s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ').trim();
 
+    const siteDomain = siteOrigin.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
     const estimateResolvedLength = (macro: string) =>
       macro
         .replace(/\{\{\s*(?:short[-_]?link|review[-_]?link|link|url)\s*\}\}/gi, 'https://is.gd/j6ciiD')
         .replace(/\{\{\s*(?:character|character[-_]?name|name)\s*\}\}/gi, sampleChar)
         .replace(/\{\{\s*(?:guild|guild[-_]?name)\s*\}\}/gi, guildName)
+        .replace(/\{\{\s*domain\s*\}\}/gi, siteDomain)
         .replace(/\{\{\s*(?:site|site[-_]?url)\s*\}\}/gi, siteOrigin)
         .length;
 
