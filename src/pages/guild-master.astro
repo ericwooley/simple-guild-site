@@ -4,6 +4,7 @@ import SignInGate from '../components/SignInGate.astro';
 import GuildPanel from '../components/GuildPanel.astro';
 import ActionForm from '../components/ActionForm.astro';
 import NewsEditor from '../components/NewsEditor.astro';
+import MacroBuilder from '../components/MacroBuilder.astro';
 import LocalTime from '../components/LocalTime.astro';
 import Pagination from '../components/Pagination.astro';
 import { getPortalData } from '../server/service.mjs';
@@ -197,7 +198,7 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
   </GuildPanel>
 
   <GuildPanel id="guild-macros" title="Guild macros" icon="notice">
-    <p class="notice">Variables you can use in any macro: <code>{"{{short-link}}"}</code> (member’s personal review short URL), <code>{"{{character}}"}</code>, <code>{"{{guild}}"}</code>, and <code>{"{{site}}"}</code>.</p>
+    <MacroBuilder guildName={guildDisplayName} siteOrigin={siteOrigin} sampleCharacter={characters.find(c => c.isMain)?.name || characters[0]?.name || 'Omaron Skyflame'} />
     <ActionForm action="add-macro" label="Add macro" class="stacked-form">
       <label>Macro title<input name="title" maxlength="80" required placeholder="e.g., Ask for a helping-hand review" /></label>
       <label>Macro text (WoW in-game macro limit is 255 characters)<textarea name="body" rows="3" maxlength="500" required placeholder="/s Glad to lend a hand, traveler! Leave a kind word in the {{guild}} ledger: {{short-link}}"></textarea></label>

@@ -1,0 +1,192 @@
+---
+interface Props {
+  guildName: string;
+  siteOrigin: string;
+  sampleCharacter?: string;
+}
+const { guildName, siteOrigin, sampleCharacter = 'Omaron Skyflame' } = Astro.props;
+const variables = [
+  { token: '{{short-link}}', desc: 'Member’s personal review short URL (e.g. https://is.gd/j6ciiD)', sample: 'https://is.gd/j6ciiD' },
+  { token: '{{character}}', desc: `Member’s primary guild character name (e.g. ${sampleCharacter})`, sample: sampleCharacter },
+  { token: '{{guild}}', desc: `Guild name (${guildName})`, sample: guildName },
+  { token: '{{site}}', desc: `Guild portal URL (${siteOrigin})`, sample: siteOrigin },
+];
+const defaultMessage = "Glad to lend a hand, traveler! If my aid served you well, I'd be honored by a kind word in the {{guild}} ledger: {{short-link}}";
+---
+<div class="macro-tools" data-macro-tools data-guild-name={guildName} data-site-origin={siteOrigin} data-sample-char={sampleCharacter}>
+  <div class="macro-var-ref" aria-label="Available macro variables">
+    <div class="macro-var-ref-head">
+      <strong>Available variables</strong>
+      <span class="roster-meta">Click any variable to insert it</span>
+    </div>
+    <ul class="macro-var-list">
+      {variables.map(v => (
+        <li class="macro-var-row">
+          <button type="button" class="macro-var-chip" data-insert-var={v.token}>{v.token}</button>
+          <span class="macro-var-desc">{v.desc}</span>
+        </li>
+      ))}
+    </ul>
+  </div>
+
+  <details class="column-picker macro-builder" data-macro-builder>
+    <summary class="column-picker-summary">
+      <span class="column-picker-label">Modifier macro builder (/run SendChatMessage)</span>
+    </summary>
+    <div class="macro-builder-body">
+      <label>Message text
+        <textarea data-mb-message rows="3" maxlength="300">{defaultMessage}</textarea>
+      </label>
+      <div class="macro-builder-grid">
+        <label>Default channel
+          <select data-mb-default-chan>
+            <option value="SAY" selected>Say (SAY)</option>
+            <option value="PARTY">Party (PARTY)</option>
+            <option value="GUILD">Guild (GUILD)</option>
+            <option value="YELL">Yell (YELL)</option>
+            <option value="RAID">Raid (RAID)</option>
+            <option value="INSTANCE_CHAT">Instance (INSTANCE_CHAT)</option>
+          </select>
+        </label>
+        <label>Modifier key
+          <select data-mb-mod-key>
+            <option value="IsShiftKeyDown()" selected>Shift — IsShiftKeyDown()</option>
+            <option value="IsControlKeyDown()">Ctrl — IsControlKeyDown()</option>
+            <option value="IsAltKeyDown()">Alt — IsAltKeyDown()</option>
+            <option value="">None (plain slash command)</option>
+          </select>
+        </label>
+        <label data-mb-mod-chan-wrap>Channel when held
+          <select data-mb-mod-chan>
+            <option value="PARTY" selected>Party (PARTY)</option>
+            <option value="SAY">Say (SAY)</option>
+            <option value="GUILD">Guild (GUILD)</option>
+            <option value="YELL">Yell (YELL)</option>
+            <option value="RAID">Raid (RAID)</option>
+            <option value="INSTANCE_CHAT">Instance (INSTANCE_CHAT)</option>
+          </select>
+        </label>
+      </div>
+      <div class="macro-item" style="margin-top: 12px;">
+        <div class="macro-item-header">
+          <strong>Generated macro</strong>
+          <div class="row-actions">
+            <span class="roster-meta" data-mb-count>0 / 255</span>
+            <button type="button" class="btn-subtle" data-mb-apply>Use in Add macro form</button>
+            <button type="button" class="btn-subtle" data-copy-text="" data-mb-copy>Copy</button>
+          </div>
+        </div>
+        <pre class="macro-code" data-mb-preview></pre>
+      </div>
+    </div>
+  </details>
+</div>
+
+<script>
+  (() => {
+    const root = document.querySelector<HTMLElement>('[data-macro-tools]');
+    if (!root) return;
+
+    const guildName = root.dataset.guildName || 'Band Of The Helping Hand';
+    const siteOrigin = root.dataset.siteOrigin || window.location.origin;
+    const sampleChar = root.dataset.sampleChar || 'Omaron Skyflame';
+
+    let lastTextarea: HTMLTextAreaElement | null = null;
+    const panel = root.closest('#guild-macros') || document;
+    panel.addEventListener('focusin', (e) => {
+      const target = e.target;
+      if (target instanceof HTMLTextAreaElement) {
+        lastTextarea = target;
+      }
+    });
+
+    const msgEl = root.querySelector<HTMLTextAreaElement>('[data-mb-message]');
+    const defChanEl = root.querySelector<HTMLSelectElement>('[data-mb-default-chan]');
+    const modKeyEl = root.querySelector<HTMLSelectElement>('[data-mb-mod-key]');
+    const modChanEl = root.querySelector<HTMLSelectElement>('[data-mb-mod-chan]');
+    const modChanWrap = root.querySelector<HTMLElement>('[data-mb-mod-chan-wrap]');
+    const previewEl = root.querySelector<HTMLElement>('[data-mb-preview]');
+    const countEl = root.querySelector<HTMLElement>('[data-mb-count]');
+    const copyBtn = root.querySelector<HTMLButtonElement>('[data-mb-copy]');
+    const applyBtn = root.querySelector<HTMLButtonElement>('[data-mb-apply]');
+
+    const SLASH_PREFIX: Record<string, string> = {
+      SAY: '/s ',
+      PARTY: '/p ',
+      GUILD: '/g ',
+      YELL: '/y ',
+      RAID: '/ra ',
+      INSTANCE_CHAT: '/i ',
+    };
+
+    const escapeLua = (s: string) =>
+      s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ').trim();
+
+    const estimateResolvedLength = (macro: string) =>
+      macro
+        .replace(/\{\{\s*(?:short[-_]?link|review[-_]?link|link|url)\s*\}\}/gi, 'https://is.gd/j6ciiD')
+        .replace(/\{\{\s*(?:character|character[-_]?name|name)\s*\}\}/gi, sampleChar)
+        .replace(/\{\{\s*(?:guild|guild[-_]?name)\s*\}\}/gi, guildName)
+        .replace(/\{\{\s*(?:site|site[-_]?url)\s*\}\}/gi, siteOrigin)
+        .length;
+
+    const rebuild = () => {
+      if (!msgEl || !defChanEl || !modKeyEl || !modChanEl || !previewEl || !countEl) return;
+      const rawMsg = msgEl.value.replace(/\r?\n/g, ' ').trim();
+      const defChan = defChanEl.value || 'SAY';
+      const modKey = modKeyEl.value || '';
+      const modChan = modChanEl.value || 'PARTY';
+
+      if (modChanWrap) modChanWrap.hidden = !modKey;
+
+      let macro = '';
+      if (!modKey) {
+        macro = `${SLASH_PREFIX[defChan] || '/s '}${rawMsg}`;
+      } else {
+        macro = `/run SendChatMessage("${escapeLua(rawMsg)}",${modKey} and "${modChan}" or "${defChan}")`;
+      }
+
+      previewEl.textContent = macro;
+      if (copyBtn) copyBtn.dataset.copyText = macro;
+
+      const estLen = estimateResolvedLength(macro);
+      countEl.textContent = `~${estLen} / 255 chars`;
+      countEl.classList.toggle('macro-over-limit', estLen > 255);
+    };
+
+    msgEl?.addEventListener('input', rebuild);
+    defChanEl?.addEventListener('change', rebuild);
+    modKeyEl?.addEventListener('change', rebuild);
+    modChanEl?.addEventListener('change', rebuild);
+
+    applyBtn?.addEventListener('click', () => {
+      const addBody = panel.querySelector<HTMLTextAreaElement>('form[data-action="add-macro"] textarea[name="body"]');
+      if (addBody && previewEl?.textContent) {
+        addBody.value = previewEl.textContent;
+        addBody.focus();
+        addBody.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-insert-var]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const token = chip.dataset.insertVar || '';
+        if (!token) return;
+        const target =
+          lastTextarea ||
+          panel.querySelector<HTMLTextAreaElement>('form[data-action="add-macro"] textarea[name="body"]') ||
+          msgEl;
+        if (!target) return;
+        const start = target.selectionStart ?? target.value.length;
+        const end = target.selectionEnd ?? target.value.length;
+        target.value = target.value.slice(0, start) + token + target.value.slice(end);
+        const cursor = start + token.length;
+        target.focus();
+        target.setSelectionRange(cursor, cursor);
+        target.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    });
+
+    rebuild();
+  })();
+</script>
