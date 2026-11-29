@@ -11,7 +11,9 @@ import { stripHtmlText } from '../server/sanitizeHtml.mjs';
 import { rankQualityClass } from '../server/rarity.mjs';
 import { buildGuildChatHighlights } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
+import { DEFAULT_REVIEW_MACRO_TEMPLATE, DEFAULT_REVIEW_MACRO_TITLE, macroUsesShortLink } from '../server/feedbackLinks.mjs';
 const {account, guild, characters, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage} = await getPortalData(Astro.request);
+const hasCustomReviewMacro = macros.some(m => macroUsesShortLink(m.body));
 const siteOrigin = (process.env.APP_ORIGIN || Astro.url.origin).replace(/\/+$/, '');
 const guildDisplayName = guild?.name || 'Band of the Helping Hand';
 const highlightPresets = isGuildMaster ? [
@@ -195,26 +197,54 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
   </GuildPanel>
 
   <GuildPanel id="guild-macros" title="Guild macros" icon="notice">
+    <p class="notice">Variables you can use in any macro: <code>{"{{short-link}}"}</code> (member’s personal review short URL), <code>{"{{character}}"}</code>, <code>{"{{guild}}"}</code>, and <code>{"{{site}}"}</code>.</p>
     <ActionForm action="add-macro" label="Add macro" class="stacked-form">
-      <label>Macro title<input name="title" maxlength="80" required placeholder="e.g., Helping hand shoutout" /></label>
-      <label>Macro text (WoW in-game macro limit is 255 characters)<textarea name="body" rows="3" maxlength="500" required placeholder="/say Band of the Helping Hand is dedicated to helping guildies and strangers alike! Let them know I helped you at bit.ly/helpinghand"></textarea></label>
+      <label>Macro title<input name="title" maxlength="80" required placeholder="e.g., Ask for a helping-hand review" /></label>
+      <label>Macro text (WoW in-game macro limit is 255 characters)<textarea name="body" rows="3" maxlength="500" required placeholder="/s Glad to lend a hand, traveler! Leave a kind word in the {{guild}} ledger: {{short-link}}"></textarea></label>
     </ActionForm>
-    {macros.length > 0 && (
-      <div class="macro-list" style="margin-top: 16px;">
-        {macros.map(macro => (
-          <article class="macro-item">
-            <div class="macro-item-header">
-              <strong>{macro.title}</strong>
-              <div class="row-actions">
-                <button type="button" class="btn-subtle" data-copy-text={macro.body}>Copy</button>
-                <ActionForm action="delete-macro" label="Delete" values={{ id: macro.id }} class="inline-action" buttonClass="btn-subtle btn-subtle-danger" />
-              </div>
+    <div class="macro-list" style="margin-top: 16px;">
+      {!hasCustomReviewMacro && (
+        <article class="macro-item">
+          <div class="macro-item-header">
+            <strong>{DEFAULT_REVIEW_MACRO_TITLE} <span class="badge">Default</span></strong>
+            <div class="row-actions">
+              <button type="button" class="btn-subtle" data-copy-text={DEFAULT_REVIEW_MACRO_TEMPLATE}>Copy template</button>
             </div>
-            <pre class="macro-code">{macro.body}</pre>
-          </article>
-        ))}
-      </div>
-    )}
+          </div>
+          <pre class="macro-code">{DEFAULT_REVIEW_MACRO_TEMPLATE}</pre>
+          <details class="news-composer" style="margin-top: 10px;">
+            <summary class="btn-subtle">Edit default review macro</summary>
+            <div class="news-composer-body">
+              <ActionForm action="add-macro" label="Save custom review macro" class="stacked-form">
+                <label>Macro title<input name="title" maxlength="80" required value={DEFAULT_REVIEW_MACRO_TITLE} /></label>
+                <label>Macro text<textarea name="body" rows="3" maxlength="500" required>{DEFAULT_REVIEW_MACRO_TEMPLATE}</textarea></label>
+              </ActionForm>
+            </div>
+          </details>
+        </article>
+      )}
+      {macros.map(macro => (
+        <article class="macro-item">
+          <div class="macro-item-header">
+            <strong>{macro.title}</strong>
+            <div class="row-actions">
+              <button type="button" class="btn-subtle" data-copy-text={macro.body}>Copy</button>
+              <ActionForm action="delete-macro" label="Delete" values={{ id: macro.id }} class="inline-action" buttonClass="btn-subtle btn-subtle-danger" />
+            </div>
+          </div>
+          <pre class="macro-code">{macro.body}</pre>
+          <details class="news-composer" style="margin-top: 10px;">
+            <summary class="btn-subtle">Edit</summary>
+            <div class="news-composer-body">
+              <ActionForm action="update-macro" label="Save macro" values={{ id: macro.id }} class="stacked-form">
+                <label>Macro title<input name="title" maxlength="80" required value={macro.title} /></label>
+                <label>Macro text<textarea name="body" rows="3" maxlength="500" required>{macro.body}</textarea></label>
+              </ActionForm>
+            </div>
+          </details>
+        </article>
+      ))}
+    </div>
   </GuildPanel>
 
   <GuildPanel id="guild-news" title="Guild news" icon="notice">

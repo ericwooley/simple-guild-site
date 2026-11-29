@@ -6,7 +6,10 @@ import {
   feedbackShortId,
   getOrCreateFeedbackShortUrl,
   isShortenablePublicUrl,
+  macroUsesShortLink,
   matchesFeedbackTarget,
+  renderMacroCopyTemplate,
+  renderMacroTemplate,
   shortenWithIsGd,
 } from '../src/server/feedbackLinks.mjs';
 
@@ -104,4 +107,29 @@ test('getOrCreateFeedbackShortUrl caches per character in DB and falls back grac
   });
   assert.equal(localFallback.url, 'http://localhost:4321/fb/9999999');
   assert.equal(localFallback.shortened, false);
+});
+
+test('macro template variables interpolate {{short-link}}, {{character}}, {{guild}}, and {{site}}', () => {
+  const tpl = '/s {{character}} from {{guild}} helped you! Review: {{short-link}} ({{site}})';
+  assert.equal(macroUsesShortLink(tpl), true);
+  assert.equal(macroUsesShortLink('/s Plain macro'), false);
+  const rendered = renderMacroTemplate(tpl, {
+    shortLink: 'https://is.gd/abc12',
+    characterName: 'Omaron Skyflame',
+    guildName: 'Band of the Helping Hand',
+    siteOrigin: 'https://bandofthehelpinghand.com',
+  });
+  assert.equal(
+    rendered,
+    '/s Omaron Skyflame from Band of the Helping Hand helped you! Review: https://is.gd/abc12 (https://bandofthehelpinghand.com)'
+  );
+  const copyTpl = renderMacroCopyTemplate(tpl, {
+    characterName: 'Omaron Skyflame',
+    guildName: 'Band of the Helping Hand',
+    siteOrigin: 'https://bandofthehelpinghand.com',
+  });
+  assert.equal(
+    copyTpl,
+    '/s Omaron Skyflame from Band of the Helping Hand helped you! Review: {{URL}} (https://bandofthehelpinghand.com)'
+  );
 });

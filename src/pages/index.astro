@@ -10,7 +10,15 @@ import Pagination from '../components/Pagination.astro';
 import { getDefaultGuildFeedbackData, getPortalData } from '../server/service.mjs';
 import { getPool } from '../server/db.mjs';
 import { stripHtmlText } from '../server/sanitizeHtml.mjs';
-import { buildReviewMacro, buildShortFeedbackUrl, loadCachedFeedbackShortUrls } from '../server/feedbackLinks.mjs';
+import {
+  buildReviewMacro,
+  buildShortFeedbackUrl,
+  DEFAULT_REVIEW_MACRO_TITLE,
+  loadCachedFeedbackShortUrls,
+  macroUsesShortLink,
+  renderMacroCopyTemplate,
+  renderMacroTemplate,
+} from '../server/feedbackLinks.mjs';
 const data = await getPortalData(Astro.request);
 const { account, guild, characters, roster, activityFeed, isGuildMaster, permissions, motd, guildInfo, frontMessage, news, macros } = data;
 const nonMemberFeedback = account && !guild ? await getDefaultGuildFeedbackData(Astro.request) : null;
@@ -25,15 +33,32 @@ const cachedShortLinks = guild && primaryCharForReview
   : new Map();
 const primaryCachedShortUrl = primaryCharForReview ? (cachedShortLinks.get(primaryCharForReview.id) ?? '') : '';
 const primaryReviewLink = guild && primaryCharForReview ? (primaryCachedShortUrl || buildShortFeedbackUrl(siteOrigin, primaryCharForReview.id)) : '';
-const personalReviewMacro = primaryReviewLink
+const macroVars = {
+  shortLink: primaryReviewLink || `${siteOrigin}/feedback`,
+  characterName: primaryCharForReview?.name || '',
+  guildName,
+  siteOrigin,
+};
+const renderedMacros = macros.map(macro => {
+  const usesLink = macroUsesShortLink(macro.body);
+  return {
+    id: macro.id,
+    title: macro.title,
+    body: renderMacroTemplate(macro.body, macroVars),
+    template: usesLink ? renderMacroCopyTemplate(macro.body, macroVars) : undefined,
+    characterId: usesLink && !primaryCachedShortUrl && primaryCharForReview ? primaryCharForReview.id : undefined,
+  };
+});
+const hasCustomReviewMacro = macros.some(m => macroUsesShortLink(m.body));
+const personalReviewMacro = primaryReviewLink && !hasCustomReviewMacro
   ? {
-      title: 'Ask for a helping-hand review',
+      title: DEFAULT_REVIEW_MACRO_TITLE,
       body: buildReviewMacro(guildName, primaryReviewLink),
       template: buildReviewMacro(guildName, '{{URL}}'),
       characterId: !primaryCachedShortUrl && primaryCharForReview ? primaryCharForReview.id : undefined,
     }
   : null;
-const totalMacroCount = macros.length + (personalReviewMacro ? 1 : 0);
+const totalMacroCount = renderedMacros.length + (personalReviewMacro ? 1 : 0);
 const ownIds = new Set(characters.map(c => c.id));
 const ownNames = new Set(characters.map(c => c.name.trim().toLowerCase()));
 const eligibleMembers = roster
@@ -125,11 +150,17 @@ const homeUrl = (overrides: Record<string, number>, hash = '') => {
               <pre class="macro-code">{personalReviewMacro.body}</pre>
             </article>
           )}
-          {macros.map(macro => (
+          {renderedMacros.map(macro => (
             <article class="macro-item">
               <div class="macro-item-header">
                 <strong>{macro.title}</strong>
-                <button type="button" class="btn-subtle" data-copy-text={macro.body}>Copy</button>
+                <button
+                  type="button"
+                  class="btn-subtle"
+                  data-copy-text={macro.body}
+                  data-copy-template={macro.template}
+                  data-short-review-character={macro.characterId}
+                >Copy</button>
               </div>
               <pre class="macro-code">{macro.body}</pre>
             </article>

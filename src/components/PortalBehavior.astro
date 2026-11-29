@@ -237,7 +237,7 @@
 
       const applyShortUrlToButton = (targetBtn: HTMLButtonElement, shortUrl: string, shortened: boolean) => {
         const template = targetBtn.dataset.copyTemplate || '';
-        const formatted = template ? template.replace('{{URL}}', shortUrl) : shortUrl;
+        const formatted = template ? template.replaceAll('{{URL}}', shortUrl) : shortUrl;
         targetBtn.dataset.copyText = formatted;
         if (shortened) delete targetBtn.dataset.shortReviewCharacter;
         const codeEl = targetBtn.closest('.macro-item')?.querySelector<HTMLElement>('.macro-code');

@@ -1627,6 +1627,16 @@ export async function handleAction(request, address) {
       need(title.length > 0 && title.length <= 80 && !/[\x00-\x1f]/.test(title),'Enter a macro title (up to 80 characters).',400);
       need(macroBody.length > 0 && macroBody.length <= 500 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(macroBody),'Enter macro text (up to 500 characters).',400);
       await db.query('INSERT INTO guild_macros(id,guild_id,title,body) VALUES($1,$2,$3,$4)',[randomUUID(),guild.id,title,macroBody]);
+    } else if (body.action === 'update-macro') {
+      need(access.isGuildMaster,'Only the Guild Master can manage guild macros.');
+      const id = typeof body.id === 'string' ? body.id.trim() : '';
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      const macroBody = typeof body.body === 'string' ? body.body.trim() : '';
+      need(id.length > 0,'Choose a macro to update.',400);
+      need(title.length > 0 && title.length <= 80 && !/[\x00-\x1f]/.test(title),'Enter a macro title (up to 80 characters).',400);
+      need(macroBody.length > 0 && macroBody.length <= 500 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(macroBody),'Enter macro text (up to 500 characters).',400);
+      const updated = await db.query('UPDATE guild_macros SET title=$1, body=$2 WHERE id=$3 AND guild_id=$4',[title,macroBody,id,guild.id]);
+      need(updated.rowCount > 0,'That macro could not be found.',404);
     } else if (body.action === 'delete-macro') {
       need(access.isGuildMaster,'Only the Guild Master can manage guild macros.');
       need(typeof body.id === 'string' && body.id.trim().length > 0,'Choose a macro.',400);
