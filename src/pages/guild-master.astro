@@ -12,9 +12,9 @@ import { stripHtmlText } from '../server/sanitizeHtml.mjs';
 import { rankQualityClass } from '../server/rarity.mjs';
 import { buildGuildChatHighlights } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
-import { DEFAULT_REVIEW_MACRO_TEMPLATE, DEFAULT_REVIEW_MACRO_TITLE, macroUsesShortLink } from '../server/feedbackLinks.mjs';
+import { DEFAULT_REVIEW_MACRO_TEMPLATE, DEFAULT_REVIEW_MACRO_TITLE } from '../server/feedbackLinks.mjs';
 const {account, guild, characters, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage} = await getPortalData(Astro.request);
-const hasCustomReviewMacro = macros.some(m => macroUsesShortLink(m.body));
+const hasCustomReviewMacro = macros.length > 0;
 const siteOrigin = (process.env.APP_ORIGIN || Astro.url.origin).replace(/\/+$/, '');
 const guildDisplayName = guild?.name || 'Band of the Helping Hand';
 const highlightPresets = isGuildMaster ? [

@@ -49,7 +49,7 @@ const renderedMacros = macros.map(macro => {
     characterId: usesLink && !primaryCachedShortUrl && primaryCharForReview ? primaryCharForReview.id : undefined,
   };
 });
-const hasCustomReviewMacro = macros.some(m => macroUsesShortLink(m.body));
+const hasCustomReviewMacro = macros.length > 0;
 const personalReviewMacro = primaryReviewLink && !hasCustomReviewMacro
   ? {
       title: DEFAULT_REVIEW_MACRO_TITLE,
