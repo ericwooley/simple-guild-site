@@ -444,9 +444,19 @@ progress.quality-legendary::-moz-progress-bar { background: #ff9c2a; }
 .profile-hero-layout { display: grid; gap: 20px; align-items: start; }
 .profile-hero-with-art { grid-template-columns: minmax(0, 1.35fr) minmax(220px, 320px); }
 .profile-hero-meta { min-width: 0; }
-.profile-portrait-stage { display: grid; place-items: center; min-height: 260px; padding: 12px; border: 1px solid #5c4a30; background: radial-gradient(circle at 50% 42%, #3a301e90, #14110c 74%); overflow: hidden; }
-.profile-render-img { width: 100%; max-height: 360px; object-fit: contain; filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.72)); }
-.profile-avatar-large { width: 140px; height: 140px; border-radius: 6px; object-fit: cover; border: 2px solid #c7a35e; }
+.profile-portrait-stage { display: flex; flex-direction: column; border: 1px solid #5c4a30; background: radial-gradient(circle at 50% 42%, #3a301e90, #14110c 74%); overflow: hidden; }
+.portrait-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.portrait-track::-webkit-scrollbar { display: none; }
+.portrait-slide { flex: 0 0 100%; width: 100%; height: 290px; margin: 0; display: grid; place-items: center; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; }
+.profile-render-img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.72)); pointer-events: none; user-select: none; }
+.profile-render-portrait { transform: scale(2.85); transform-origin: 50% 41%; }
+.profile-render-full { transform: scale(1.65); transform-origin: 50% 51%; }
+.portrait-controls { display: flex; border-top: 1px solid #4d3f25; background: #14110ce6; }
+.portrait-tab { flex: 1; padding: 7px 10px; border: 0; background: transparent; color: #b8ab92; font: 600 12px/1.3 system-ui, sans-serif; cursor: pointer; transition: color 120ms, background 120ms; }
+.portrait-tab + .portrait-tab { border-left: 1px solid #4d3f25; }
+.portrait-tab:hover { color: #f0dfb4; background: #261f15; }
+.portrait-tab.is-active { color: #f0d797; background: #2b2317; box-shadow: inset 0 -2px 0 #d4af55; }
+.profile-avatar-large { width: 140px; height: 140px; margin: 48px auto; border-radius: 6px; object-fit: cover; border: 2px solid #c7a35e; }
 @media (max-width: 960px) { .treasury-strip, .analytics-grid, .profile-hero-with-art { grid-template-columns: 1fr; } }
 .inline-action { display: inline-flex; align-items: center; gap: 8px; }
 .inline-action button { padding: 4px 10px; font-size: 12px; }

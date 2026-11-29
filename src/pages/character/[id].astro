@@ -161,14 +161,43 @@ const profileReviewLink = profile && guild
       </div>
       </div>
       {(profile.renderUrl || profile.avatarUrl) && (
-        <div class="profile-portrait-stage">
-          <img
-            src={profile.renderUrl || profile.avatarUrl}
-            alt={`${profile.name} portrait`}
-            class={profile.renderUrl ? 'profile-render-img' : 'profile-avatar-large'}
-            loading="eager"
-            decoding="async"
-          />
+        <div class="profile-portrait-stage" data-portrait-gallery>
+          {profile.renderUrl ? (
+            <>
+              <div class="portrait-track" data-portrait-track aria-label={`${profile.name} portrait gallery`}>
+                <figure class="portrait-slide" data-portrait-slide="0">
+                  <img
+                    src={profile.renderUrl}
+                    alt={`${profile.name} close-up portrait`}
+                    class="profile-render-img profile-render-portrait"
+                    loading="eager"
+                    decoding="async"
+                  />
+                </figure>
+                <figure class="portrait-slide" data-portrait-slide="1">
+                  <img
+                    src={profile.renderUrl}
+                    alt={`${profile.name} full character`}
+                    class="profile-render-img profile-render-full"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </figure>
+              </div>
+              <div class="portrait-controls" role="tablist" aria-label="Portrait view">
+                <button type="button" class="portrait-tab is-active" role="tab" aria-selected="true" data-portrait-go="0">Portrait</button>
+                <button type="button" class="portrait-tab" role="tab" aria-selected="false" data-portrait-go="1">Full body</button>
+              </div>
+            </>
+          ) : (
+            <img
+              src={profile.avatarUrl}
+              alt={`${profile.name} portrait`}
+              class="profile-avatar-large"
+              loading="eager"
+              decoding="async"
+            />
+          )}
         </div>
       )}
       </div>
@@ -331,3 +360,33 @@ const profileReviewLink = profile && guild
     </GuildPanel>
   </>}
 </Layout>
+<script>
+  document.querySelectorAll<HTMLElement>('[data-portrait-gallery]').forEach((gallery) => {
+    const track = gallery.querySelector<HTMLElement>('[data-portrait-track]');
+    const tabs = Array.from(gallery.querySelectorAll<HTMLButtonElement>('[data-portrait-go]'));
+    if (!track || !tabs.length) return;
+    const setActive = (idx: number) => {
+      tabs.forEach((tab, i) => {
+        const active = i === idx;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+    };
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const idx = Number(tab.dataset.portraitGo || '0');
+        track.scrollTo({ left: idx * track.clientWidth, behavior: 'smooth' });
+        setActive(idx);
+      });
+    });
+    let raf = 0;
+    track.addEventListener('scroll', () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const width = track.clientWidth || 1;
+        setActive(Math.round(track.scrollLeft / width));
+      });
+    }, { passive: true });
+  });
+</script>
