@@ -160,7 +160,7 @@ export function buildActivityHighlights(activityFeed, {
 function packGuildChatMessages(segments, { prefix = '/g ', maxLen = 250 } = {}) {
   const safeLimit = Math.min(255, Math.max(80, Number(maxLen) || 250));
   const cleanSegments = (segments || [])
-    .map(s => String(s || '').replace(/\s+/g, ' ').trim())
+    .map(s => String(s || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim())
     .filter(Boolean);
   if (!cleanSegments.length) return [];
 
@@ -179,7 +179,7 @@ function packGuildChatMessages(segments, { prefix = '/g ', maxLen = 250 } = {}) 
       current = text;
       return;
     }
-    const sep = ' | ';
+    const sep = ' - ';
     if (current.length + sep.length + text.length <= bodyLimit) {
       current = `${current}${sep}${text}`;
     } else {

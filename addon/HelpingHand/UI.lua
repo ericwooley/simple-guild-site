@@ -56,21 +56,35 @@ function H.PostRecap(period, previewOnly)
         if status then status:SetText("Previewed " .. #lines .. " recap part(s) in your chat window.") end
         return true
     end
-    if type(SendChatMessage) ~= "function" then
+    local sendChat = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if type(sendChat) ~= "function" then
         printLocal("SendChatMessage is unavailable.")
         return false
     end
+    local function sanitizeChat(raw)
+        local s = tostring(raw or "")
+        s = s:gsub("%s*|%s*", " - ")
+        s = s:gsub("|", "/")
+        return s
+    end
+    local function sendOne(msgText)
+        local ok, err = pcall(sendChat, msgText, "GUILD")
+        if not ok then
+            printLocal("Failed to post to /g: " .. tostring(err))
+        end
+    end
     for i, line in ipairs(lines) do
-        local text = tostring(line)
+        local text = sanitizeChat(line)
         if i == 1 or not (C_Timer and C_Timer.After) then
-            SendChatMessage(text, "GUILD")
+            sendOne(text)
         else
             C_Timer.After((i - 1) * 0.7, function()
-                SendChatMessage(text, "GUILD")
+                sendOne(text)
             end)
         end
     end
     local doneMsg = "Posting " .. #lines .. " recap part(s) to guild chat."
+    printLocal(doneMsg)
     if status then status:SetText(doneMsg) end
     return true, doneMsg
 end
@@ -194,7 +208,10 @@ end
 
 function H.Toggle(msg)
     H.Initialize()
-    local cmd, arg = type(msg) == "string" and msg:match("^%s*(%S+)%s*(.*)$") or nil, nil
+    local cmd, arg
+    if type(msg) == "string" then
+        cmd, arg = msg:match("^%s*(%S+)%s*(.*)$")
+    end
     if cmd then cmd = cmd:lower() end
     if cmd == "recap" then
         local a = type(arg) == "string" and arg:lower():match("^%s*(%S+)") or ""

@@ -81,6 +81,7 @@ test('buildGuildChatHighlights splits long recaps into <=255-char single-line /g
   for (const msg of messages) {
     assert.match(msg, /^\/g /);
     assert.ok(!msg.includes('\n'), 'No newlines allowed in WoW chat');
+    assert.ok(!msg.includes('|'), 'No pipe escape characters allowed in WoW chat');
     assert.ok(msg.length <= 255, `Chunk exceeded 255 chars: ${msg.length}`);
   }
 });
