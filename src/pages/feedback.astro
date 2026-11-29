@@ -1,0 +1,73 @@
+---
+import Layout from '../layouts/Layout.astro';
+import GuildPanel from '../components/GuildPanel.astro';
+import CommendationForm from '../components/CommendationForm.astro';
+import ActionForm from '../components/ActionForm.astro';
+import { getDefaultGuildFeedbackData } from '../server/service.mjs';
+import { matchesFeedbackTarget } from '../server/feedbackLinks.mjs';
+
+const forParam = (Astro.url.searchParams.get('for') || '').trim().slice(0, 120);
+const { guild, account, ownCharacters, members, isGuildMaster, battleNetConfigured, localTestLogin } = await getDefaultGuildFeedbackData(Astro.request);
+const returnUrl = forParam ? `/feedback?for=${encodeURIComponent(forParam)}` : '/feedback';
+const preselectedMember = account && forParam
+  ? members.find(m => matchesFeedbackTarget(m, forParam)) ?? null
+  : null;
+---
+<Layout title={guild ? `Thank ${guild.name}` : 'Thank a member'} account={account} guild={guild} characters={ownCharacters} isGuildMaster={isGuildMaster}>
+  <div class="page-heading">
+    <h1>{guild ? `Thank ${guild.name}` : 'Thank a member'}</h1>
+    {account && <ActionForm action="logout" label="Sign out" class="inline-action" buttonClass="btn-subtle" />}
+  </div>
+  {!guild ? (
+    <GuildPanel id="feedback-missing" title="Guild not available" icon="notice">
+      <p class="notice">No guild is configured to receive thank-you notes yet.</p>
+    </GuildPanel>
+  ) : !account ? (
+    <GuildPanel id="feedback-signin" title="Report a helping hand" icon="users">
+      <p class="notice">Did someone from {guild.name} help you out? Sign in with Battle.net to leave them a thank-you note and award them guild reputation.</p>
+      <div class="row-actions">
+        {battleNetConfigured && (
+          <form method="get" action="/auth/battlenet" class="stacked-form">
+            <input type="hidden" name="next" value={returnUrl} />
+            <label class="check-label">
+              <input type="checkbox" name="terms" value="1" required />
+              <span>I agree to the <a class="text-link" href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a> and <a class="text-link" href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+            </label>
+            <button type="submit" class="arcane-btn">Sign in with Battle.net</button>
+          </form>
+        )}
+        {localTestLogin && (
+          <ActionForm action="local-login" label="Test as guild member" values={{ persona: 'member' }} />
+        )}
+      </div>
+    </GuildPanel>
+  ) : (
+    <GuildPanel id="feedback-form" title="Report a helping hand" icon="users">
+      <p class="notice">Signed in as <strong>{account.battleTag}</strong>.{preselectedMember ? <> Leaving a thank-you note for <strong>{preselectedMember.name}</strong> in {guild.name}.</> : <> Your note will appear in {guild.name}’s activity feed and award reputation to the member you thank.</>}</p>
+      {members.length > 0 ? (
+        <CommendationForm
+          action="add-external-commendation"
+          values={{ guildId: guild.id }}
+          members={members}
+          initialSelectedIds={preselectedMember ? [preselectedMember.id] : []}
+          label="Send thank-you note"
+          placeholder="Type the guild member’s name who helped you…"
+        >
+          {ownCharacters.length > 0 && (
+            <label>Your character
+              <select name="authorCharacterId">
+                {ownCharacters.map(c => (
+                  <option value={c.id} selected={c.isMain}>
+                    {c.name}{c.level ? ` (Lv ${c.level}${c.className ? ` ${c.className}` : ''})` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </CommendationForm>
+      ) : (
+        <p class="notice">No guild members are available to select yet.</p>
+      )}
+    </GuildPanel>
+  )}
+</Layout>

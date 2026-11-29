@@ -146,6 +146,27 @@ async function findGuildBySlugOrId(db, slugOrId) {
   )).rows;
   return rows.find(g => g.id.toLowerCase() === key || guildSlugFromRow(g).toLowerCase() === key) ?? null;
 }
+async function findDefaultGuild(db) {
+  const configured = (process.env.GUILD_SLUG || process.env.GUILD_NAME || '').trim();
+  if (configured) {
+    const match = await findGuildBySlugOrId(db, configured);
+    if (match) return match;
+  }
+  const rows = (await db.query(
+    `SELECT id, name, realm, region, display_name, logo_name, logo_mime, logo_updated_at
+     FROM guilds
+     ORDER BY (id LIKE 'bnet:%') DESC, id ASC
+     LIMIT 1`
+  )).rows;
+  return rows[0] ?? null;
+}
+export async function getDefaultGuildFeedbackData(request) {
+  const guildRow = await findDefaultGuild(getPool());
+  if (!guildRow) {
+    return { guild: null, account: null, ownCharacters: [], members: [], isGuildMaster: false, battleNetConfigured: battleNetConfigured(), localTestLogin: localMode(request) };
+  }
+  return getGuildFeedbackData(request, guildSlugFromRow(guildRow));
+}
 export async function getGuildNewsItem(guildId, newsId) {
   if (!guildId || !newsId) return null;
   const row = (await getPool().query(

@@ -17,6 +17,7 @@ const guildItems = [
   { href: '/', label: 'Guild hall', icon: 'home' as const, count: 0 },
   { href: '/activity', label: 'Activity', icon: 'notice' as const, count: 0 },
   { href: '/roster', label: 'Roster', icon: 'users' as const, count: 0 },
+  ...(!guild ? [{ href: '/feedback', label: 'Thank a member', icon: 'users' as const, count: 0 }] : []),
 ];
 const vaultItems = [
   { href: '/bank', label: 'Guild bank', icon: 'chest' as const, count: bankRequestCount },
