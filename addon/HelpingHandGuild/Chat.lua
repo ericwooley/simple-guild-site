@@ -42,7 +42,8 @@ local function guildChatFilter(_, _, msg, author, ...)
     return false, table.concat(prefixParts, " ") .. " " .. tostring(msg or ""), author, ...
 end
 
-if ChatFrame_AddMessageEventFilter then
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_GUILD", guildChatFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_OFFICER", guildChatFilter)
+local addFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+if type(addFilter) == "function" then
+    addFilter("CHAT_MSG_GUILD", guildChatFilter)
+    addFilter("CHAT_MSG_OFFICER", guildChatFilter)
 end
