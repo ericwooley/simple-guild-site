@@ -13,12 +13,21 @@ local TABS = {
     { id = "guild", label = "Guild" },
 }
 
+local QUALITY_RGB = {
+    [0] = { 0.62, 0.62, 0.62 },
+    [1] = { 0.92, 0.89, 0.80 },
+    [2] = { 0.29, 0.85, 0.29 },
+    [3] = { 0.31, 0.64, 1.00 },
+    [4] = { 0.78, 0.49, 1.00 },
+    [5] = { 1.00, 0.61, 0.16 },
+}
+
 local STANDING_COLORS = {
-    Exalted = { 1.00, 0.50, 0.00 },
-    Revered = { 0.64, 0.21, 0.93 },
-    Honored = { 0.00, 0.44, 0.87 },
-    Friendly = { 0.12, 1.00, 0.00 },
-    Neutral = { 0.78, 0.78, 0.78 },
+    Exalted = QUALITY_RGB[5],
+    Revered = QUALITY_RGB[4],
+    Honored = QUALITY_RGB[3],
+    Friendly = QUALITY_RGB[2],
+    Neutral = QUALITY_RGB[0],
 }
 
 local function qualityRGB(q)
@@ -275,7 +284,7 @@ local function renderMembers(q)
             row.mid:SetText(sub)
 
             local st = m.standing or "Neutral"
-            local sc = STANDING_COLORS[st] or STANDING_COLORS.Neutral
+            local sc = (type(m.repQ) == "number" and QUALITY_RGB[m.repQ]) or STANDING_COLORS[st] or STANDING_COLORS.Neutral
             row.right:SetTextColor(sc[1], sc[2], sc[3])
             row.right:SetText(st .. (type(m.rep) == "number" and m.rep > 0 and (" (" .. m.rep .. ")") or ""))
 
@@ -288,7 +297,12 @@ local function renderMembers(q)
                     end
                     tip:AddDoubleLine("Guild Standing:", (captured.standing or "Neutral") .. " (" .. tostring(captured.rep or 0) .. " pts)", 0.75, 0.72, 0.64, sc[1], sc[2], sc[3])
                     if type(captured.donated) == "string" and captured.donated ~= "" then
-                        tip:AddDoubleLine("Bank Contributions:", captured.donated, 0.75, 0.72, 0.64, 0.90, 0.80, 0.50)
+                        local dc = (type(captured.donatedQ) == "number" and QUALITY_RGB[captured.donatedQ]) or QUALITY_RGB[2]
+                        tip:AddDoubleLine("Bank Contributions:", captured.donated, 0.75, 0.72, 0.64, dc[1], dc[2], dc[3])
+                    end
+                    if type(captured.net) == "string" and captured.net ~= "" then
+                        local nc = captured.netNeg and { 0.94, 0.54, 0.49 } or ((type(captured.donatedQ) == "number" and QUALITY_RGB[captured.donatedQ]) or QUALITY_RGB[2])
+                        tip:AddDoubleLine("Net Contribution:", captured.net, 0.75, 0.72, 0.64, nc[1], nc[2], nc[3])
                     end
                     if captured.main and captured.main ~= "" and G.Norm(captured.main) ~= G.Norm(captured.name) then
                         tip:AddDoubleLine("Primary Character:", captured.main, 0.75, 0.72, 0.64, 0.95, 0.90, 0.75)

@@ -1149,29 +1149,47 @@ export async function getGuildAddonData(request) {
     .map(r => ({ ...r, crafters: r.crafters.sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name)) }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const compactGold = (copper) => {
-    const c = Math.max(0, Math.floor(Number(copper) || 0));
-    if (c <= 0) return '';
+  const compactGold = (copper, signed = false) => {
+    const raw = Math.trunc(Number(copper) || 0);
+    if (raw === 0) return '';
+    const sign = raw < 0 ? '-' : (signed ? '+' : '');
+    const c = Math.abs(raw);
     const g = Math.floor(c / 10000);
     const s = Math.floor((c % 10000) / 100);
-    if (g >= 1) return `${g}g`;
-    if (s >= 1) return `${s}s`;
-    return `${c}c`;
+    if (g >= 1) return `${sign}${g}g`;
+    if (s >= 1) return `${sign}${s}s`;
+    return `${sign}${c}c`;
+  };
+  const qualityClassToNum = (cls) => {
+    if (cls === 'quality-legendary') return 5;
+    if (cls === 'quality-epic') return 4;
+    if (cls === 'quality-rare') return 3;
+    if (cls === 'quality-uncommon') return 2;
+    if (cls === 'quality-common') return 1;
+    return 0;
   };
   const primaryStatsById = new Map();
   for (const m of data.roster ?? []) {
     const key = m.primaryCharacter?.id || m.id;
     if (!key) continue;
-    const prev = primaryStatsById.get(key) ?? { rep: 0, donatedCopper: 0 };
+    const prev = primaryStatsById.get(key) ?? { rep: 0, donatedCopper: 0, netCopper: 0, hasNet: false };
     prev.rep += Number(m.reputationCount) || 0;
     prev.donatedCopper += Number(m.donatedCopper) || 0;
+    if (typeof m.netContributionCopper === 'number') {
+      prev.netCopper += m.netContributionCopper;
+      prev.hasNet = true;
+    }
     primaryStatsById.set(key, prev);
   }
+  const positiveReps = [...primaryStatsById.values()].map(v => v.rep).filter(v => v > 0);
+  const positiveDonations = [...primaryStatsById.values()].map(v => v.donatedCopper).filter(v => v > 0);
   const members = (data.roster ?? []).map(m => {
     const key = m.primaryCharacter?.id || m.id;
     const rolled = key ? primaryStatsById.get(key) : null;
     const totalRep = rolled ? rolled.rep : (Number(m.reputationCount) || 0);
     const totalDonated = rolled ? rolled.donatedCopper : (Number(m.donatedCopper) || 0);
+    const hasNet = rolled ? rolled.hasNet : (typeof m.netContributionCopper === 'number');
+    const totalNet = rolled && rolled.hasNet ? rolled.netCopper : (typeof m.netContributionCopper === 'number' ? m.netContributionCopper : totalDonated);
     const standing = totalRep > 0 ? (reputationStanding(totalRep)?.label || m.reputation?.label || 'Neutral') : (m.reputation?.label || 'Neutral');
     return {
       name: String(m.name || ''),
@@ -1179,7 +1197,11 @@ export async function getGuildAddonData(request) {
       level: Number(m.level) || 0,
       standing,
       rep: totalRep,
-      donated: compactGold(totalDonated),
+      repQ: qualityClassToNum(percentileQualityClass(totalRep, positiveReps)),
+      donated: compactGold(totalDonated, false),
+      donatedQ: qualityClassToNum(percentileQualityClass(totalDonated, positiveDonations)),
+      net: hasNet ? compactGold(totalNet, true) : '',
+      netNeg: hasNet && totalNet < 0,
       main: m.primaryCharacter?.name || '',
       titles: Array.isArray(m.titles) ? m.titles : [],
       plug: m.profilePlug || '',

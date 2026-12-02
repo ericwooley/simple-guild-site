@@ -1,11 +1,21 @@
 local G = HelpingHandGuild
 
-local STANDING_HEX = {
-    Exalted = "ffff8000",
-    Revered = "ffa335ee",
-    Honored = "ff4da6ff",
-    Friendly = "ff1eff00",
-    Neutral = "ffc8c8c8",
+-- Exact quality/epicness hex colors from site.css (.quality-poor .. .quality-legendary)
+local QUALITY_HEX = {
+    [0] = "ff9d9d9d",
+    [1] = "ffebe2cc",
+    [2] = "ff4bd84b",
+    [3] = "ff4fa3ff",
+    [4] = "ffc77dff",
+    [5] = "ffff9c2a",
+}
+
+local STANDING_FALLBACK_Q = {
+    Exalted = 5,
+    Revered = 4,
+    Honored = 3,
+    Friendly = 2,
+    Neutral = 0,
 }
 
 local function guildChatFilter(_, _, msg, author, ...)
@@ -26,14 +36,21 @@ local function guildChatFilter(_, _, msg, author, ...)
     local badgeParts = {}
     local rep = tonumber(member.rep) or 0
     if rep > 0 and type(member.standing) == "string" and member.standing ~= "" then
-        local hex = STANDING_HEX[member.standing] or STANDING_HEX.Neutral
+        local q = type(member.repQ) == "number" and member.repQ or (STANDING_FALLBACK_Q[member.standing] or 0)
+        local hex = QUALITY_HEX[q] or QUALITY_HEX[1]
         badgeParts[#badgeParts + 1] = "|c" .. hex .. member.standing .. "|r"
     end
-    if type(member.donated) == "string" and member.donated ~= "" then
-        badgeParts[#badgeParts + 1] = "|cffe6cc80" .. member.donated .. "|r"
+    local hasNet = type(member.net) == "string" and member.net ~= ""
+    local hasDonated = type(member.donated) == "string" and member.donated ~= ""
+    if hasNet then
+        local netHex = member.netNeg and "fff08a7e" or (QUALITY_HEX[type(member.donatedQ) == "number" and member.donatedQ or 2] or "ffe6cc80")
+        badgeParts[#badgeParts + 1] = "|c" .. netHex .. "net " .. member.net .. "|r"
+    elseif hasDonated then
+        local donHex = QUALITY_HEX[type(member.donatedQ) == "number" and member.donatedQ or 2] or "ffe6cc80"
+        badgeParts[#badgeParts + 1] = "|c" .. donHex .. member.donated .. "|r"
     end
     if #badgeParts > 0 then
-        prefixParts[#prefixParts + 1] = "|cff7c7566[|r" .. table.concat(badgeParts, "|cff7c7566·|r") .. "|cff7c7566]|r"
+        prefixParts[#prefixParts + 1] = "|cff7c7566[|r" .. table.concat(badgeParts, "|cff7c7566 · |r") .. "|cff7c7566]|r"
     end
 
     if #prefixParts == 0 then
