@@ -72,6 +72,23 @@ function G.GetItemIcon(itemId)
     return ok and icon or nil
 end
 
+function G.GetItemName(item)
+    if type(item) ~= "table" then return "" end
+    local raw = tostring(item.name or "")
+    if item.itemId and (raw == "" or raw:match("^Item #%d+$")) then
+        if C_Item and type(C_Item.GetItemNameByID) == "function" then
+            local ok, n = pcall(C_Item.GetItemNameByID, item.itemId)
+            if ok and type(n) == "string" and n ~= "" then return n end
+        end
+        local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        if type(fn) == "function" then
+            local ok, n = pcall(fn, item.itemId)
+            if ok and type(n) == "string" and n ~= "" then return n end
+        end
+    end
+    return raw
+end
+
 function G.GetItemLink(item)
     if type(item) ~= "table" or not item.itemId then return nil end
     local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo

@@ -866,7 +866,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
   const bankItemIds = [...new Set(rawBank.map(i => i.itemId).filter(id => Number.isSafeInteger(id) && id > 0))];
   const catalogRows = bankItemIds.length
     ? (await getPool().query(
-        `SELECT item_id AS "itemId", quality, item_class AS "itemClass", item_subclass AS "itemSubclass", inventory_type AS "inventoryType", item_level AS "itemLevel", required_level AS "requiredLevel", sell_price_copper AS "sellPriceCopper" FROM item_catalog WHERE item_id = ANY($1::int[])`,
+        `SELECT item_id AS "itemId", name, quality, item_class AS "itemClass", item_subclass AS "itemSubclass", inventory_type AS "inventoryType", item_level AS "itemLevel", required_level AS "requiredLevel", sell_price_copper AS "sellPriceCopper" FROM item_catalog WHERE item_id = ANY($1::int[])`,
         [bankItemIds]
       )).rows
     : [];
@@ -913,8 +913,10 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
       .filter(Boolean)
       .sort((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))[0] ?? null;
     const inBankSince = donationInfo?.donatedAt ?? oldestObserved;
+    const resolvedName = (!item.name || /^Item #\d+$/.test(item.name)) && meta?.name ? meta.name : item.name;
     return {
       ...item,
+      name: resolvedName,
       qualityName,
       itemClass: meta?.itemClass ?? null,
       itemSubclass: meta?.itemSubclass ?? null,
@@ -1147,16 +1149,42 @@ export async function getGuildAddonData(request) {
     .map(r => ({ ...r, crafters: r.crafters.sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name)) }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const members = (data.roster ?? []).map(m => ({
-    name: String(m.name || ''),
-    rank: m.guildRank || '',
-    level: Number(m.level) || 0,
-    standing: m.reputation?.label || 'Neutral',
-    rep: Number(m.reputationCount) || 0,
-    main: m.primaryCharacter?.name || '',
-    titles: Array.isArray(m.titles) ? m.titles : [],
-    plug: m.profilePlug || '',
-  })).sort((a, b) => b.rep - a.rep || a.name.localeCompare(b.name));
+  const compactGold = (copper) => {
+    const c = Math.max(0, Math.floor(Number(copper) || 0));
+    if (c <= 0) return '';
+    const g = Math.floor(c / 10000);
+    const s = Math.floor((c % 10000) / 100);
+    if (g >= 1) return `${g}g`;
+    if (s >= 1) return `${s}s`;
+    return `${c}c`;
+  };
+  const primaryStatsById = new Map();
+  for (const m of data.roster ?? []) {
+    const key = m.primaryCharacter?.id || m.id;
+    if (!key) continue;
+    const prev = primaryStatsById.get(key) ?? { rep: 0, donatedCopper: 0 };
+    prev.rep += Number(m.reputationCount) || 0;
+    prev.donatedCopper += Number(m.donatedCopper) || 0;
+    primaryStatsById.set(key, prev);
+  }
+  const members = (data.roster ?? []).map(m => {
+    const key = m.primaryCharacter?.id || m.id;
+    const rolled = key ? primaryStatsById.get(key) : null;
+    const totalRep = rolled ? rolled.rep : (Number(m.reputationCount) || 0);
+    const totalDonated = rolled ? rolled.donatedCopper : (Number(m.donatedCopper) || 0);
+    const standing = totalRep > 0 ? (reputationStanding(totalRep)?.label || m.reputation?.label || 'Neutral') : (m.reputation?.label || 'Neutral');
+    return {
+      name: String(m.name || ''),
+      rank: m.guildRank || '',
+      level: Number(m.level) || 0,
+      standing,
+      rep: totalRep,
+      donated: compactGold(totalDonated),
+      main: m.primaryCharacter?.name || '',
+      titles: Array.isArray(m.titles) ? m.titles : [],
+      plug: m.profilePlug || '',
+    };
+  }).sort((a, b) => b.rep - a.rep || a.name.localeCompare(b.name));
 
   const primaryChar = (data.account.guildCharacters ?? []).find(gc => gc.id === data.account.primaryCharacterId)
     ?? (data.characters ?? []).find(c => c.isMain && c.verified)

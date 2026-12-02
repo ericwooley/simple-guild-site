@@ -44,6 +44,7 @@ type guildAddonMember struct {
 	Level    int      `json:"level"`
 	Standing string   `json:"standing"`
 	Rep      int      `json:"rep"`
+	Donated  string   `json:"donated"`
 	Main     string   `json:"main"`
 	Titles   []string `json:"titles"`
 	Plug     string   `json:"plug"`
@@ -116,8 +117,8 @@ func formatGuildAddonLua(d guildAddonDataResponse) string {
 
 	b.WriteString("  members = {\n")
 	for _, m := range d.Members {
-		b.WriteString(fmt.Sprintf("    { name = %s, rank = %s, level = %d, standing = %s, rep = %d, main = %s, plug = %s, titles = {",
-			luaQuote(m.Name), luaQuote(m.Rank), m.Level, luaQuote(m.Standing), m.Rep, luaQuote(m.Main), luaQuote(m.Plug)))
+		b.WriteString(fmt.Sprintf("    { name = %s, rank = %s, level = %d, standing = %s, rep = %d, donated = %s, main = %s, plug = %s, titles = {",
+			luaQuote(m.Name), luaQuote(m.Rank), m.Level, luaQuote(m.Standing), m.Rep, luaQuote(m.Donated), luaQuote(m.Main), luaQuote(m.Plug)))
 		for _, t := range m.Titles {
 			b.WriteString(luaQuote(t) + ", ")
 		}

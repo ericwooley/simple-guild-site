@@ -112,7 +112,7 @@ local function renderBank(q)
     local shown = 0
     local y = 0
     for _, item in ipairs(items) do
-        local name = tostring(item.name or "")
+        local name = G.GetItemName(item)
         local hay = (name .. " " .. tostring(item.cls or "") .. " " .. tostring(item.loc or "") .. " " .. tostring(item.donor or "")):lower()
         if q == "" or hay:find(q, 1, true) then
             shown = shown + 1
@@ -287,6 +287,9 @@ local function renderMembers(q)
                         tip:AddLine(captured.rank .. (captured.level and (" · Level " .. captured.level) or ""), 0.82, 0.80, 0.75)
                     end
                     tip:AddDoubleLine("Guild Standing:", (captured.standing or "Neutral") .. " (" .. tostring(captured.rep or 0) .. " pts)", 0.75, 0.72, 0.64, sc[1], sc[2], sc[3])
+                    if type(captured.donated) == "string" and captured.donated ~= "" then
+                        tip:AddDoubleLine("Bank Contributions:", captured.donated, 0.75, 0.72, 0.64, 0.90, 0.80, 0.50)
+                    end
                     if captured.main and captured.main ~= "" and G.Norm(captured.main) ~= G.Norm(captured.name) then
                         tip:AddDoubleLine("Primary Character:", captured.main, 0.75, 0.72, 0.64, 0.95, 0.90, 0.75)
                     end
@@ -515,14 +518,14 @@ local function buildWindow()
     end)
     altCheck:SetScript("OnEnter", function(self)
         showTooltip(self, function(tip)
-            tip:AddLine("Alt Names in Guild Chat", 1, 0.88, 0.55)
-            tip:AddLine("Shows a player's main character name next to their alt in /g.", 0.9, 0.9, 0.9, true)
+            tip:AddLine("Guild Chat Tags", 1, 0.88, 0.55)
+            tip:AddLine("Shows main names on alts plus guild standing and bank contributions in /g.", 0.9, 0.9, 0.9, true)
         end)
     end)
     altCheck:SetScript("OnLeave", hideTooltip)
     local altLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     altLabel:SetPoint("LEFT", altCheck, "RIGHT", 2, 0)
-    altLabel:SetText("Alt mains in /g")
+    altLabel:SetText("Rep & alts in /g")
 
     local tipCheck = CreateFrame("CheckButton", "HelpingHandGuildTipCheck", f, "UICheckButtonTemplate")
     tipCheck:SetSize(22, 22)
@@ -577,6 +580,23 @@ local function buildWindow()
     if PanelTemplates_SetNumTabs then
         pcall(PanelTemplates_SetNumTabs, f, #TABS)
     end
+
+    local refreshPending = false
+    f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    f:SetScript("OnEvent", function(_, event)
+        if event == "GET_ITEM_INFO_RECEIVED" and f:IsShown() and activeTab == "bank" and not refreshPending then
+            refreshPending = true
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0.25, function()
+                    refreshPending = false
+                    if f:IsShown() and activeTab == "bank" then refreshList() end
+                end)
+            else
+                refreshPending = false
+                refreshList()
+            end
+        end
+    end)
 
     frame = f
     selectTab("bank")
