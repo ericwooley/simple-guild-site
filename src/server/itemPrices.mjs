@@ -390,10 +390,22 @@ export async function importBankTransactions(db, guildId, rawEntries = [], regio
   const ahPriceMap = ahContext
     ? await loadAhPriceMap(db, itemIdsToPrice, ahContext)
     : new Map();
+  const catalogNameMap = new Map();
+  const placeholderIds = [...new Set(normalized.filter(e => e.itemId && (!e.itemName || /^Item #\d+$/.test(e.itemName))).map(e => e.itemId))];
+  if (placeholderIds.length) {
+    const nameRows = (await db.query(`SELECT item_id AS "itemId", name FROM item_catalog WHERE item_id = ANY($1::int[]) AND name IS NOT NULL`, [placeholderIds])).rows;
+    for (const r of nameRows) {
+      if (r.name) catalogNameMap.set(Number(r.itemId), r.name);
+    }
+  }
 
   let imported = 0;
   const newDonations = [];
   for (const e of normalized) {
+    if (e.itemId && (!e.itemName || /^Item #\d+$/.test(e.itemName))) {
+      const resolvedName = catalogNameMap.get(e.itemId);
+      if (resolvedName) e.itemName = resolvedName;
+    }
     const ahUnit = e.itemId ? (ahPriceMap.get(e.itemId) ?? null) : null;
     const vendorUnit = e.itemId ? (vendorPriceMap.get(e.itemId) ?? null) : null;
     const unitPrice = ahUnit !== null ? ahUnit : vendorUnit;
@@ -409,6 +421,7 @@ export async function importBankTransactions(db, guildId, rawEntries = [], regio
       `INSERT INTO guild_bank_transactions(id, guild_id, tx_type, bank_name, actor_name, item_id, suffix_id, item_name, quantity, money_copper, unit_vendor_copper, total_vendor_copper, price_source, is_donation, note, occurred_at)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::bigint,$13,$14,$15,$16)
        ON CONFLICT(id) DO UPDATE SET
+         item_name = CASE WHEN guild_bank_transactions.item_name IS NULL OR guild_bank_transactions.item_name ~ '^Item #[0-9]+$' THEN COALESCE(excluded.item_name, guild_bank_transactions.item_name) ELSE guild_bank_transactions.item_name END,
          unit_vendor_copper = COALESCE(guild_bank_transactions.unit_vendor_copper, excluded.unit_vendor_copper),
          total_vendor_copper = CASE WHEN guild_bank_transactions.unit_vendor_copper IS NULL AND excluded.unit_vendor_copper IS NOT NULL THEN excluded.total_vendor_copper ELSE guild_bank_transactions.total_vendor_copper END,
          price_source = COALESCE(guild_bank_transactions.price_source, excluded.price_source)

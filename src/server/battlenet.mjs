@@ -721,8 +721,12 @@ export async function fetchBattleNetGuildProfessions(roster, region, accessToken
         const respId = positiveInt(respChar.id);
         if (expectedBlizzardId) return Boolean(respId && respId === expectedBlizzardId);
         if (!respId) return false;
-        const respName = typeof respChar.name === 'string' ? respChar.name : '';
-        return Boolean(respName && (characterSlug(respName) === expectedSlug || characterSlug(respName) === memberSlug));
+        const respSlug = typeof respChar.slug === 'string' ? respChar.slug.trim().toLowerCase() : '';
+        if (respSlug && (respSlug === expectedSlug || respSlug === memberSlug)) return true;
+        const fullName = [respChar.name, respChar.surname].filter(v => typeof v === 'string' && v.trim()).join(' ');
+        if (!fullName) return false;
+        const fullSlug = characterSlug(fullName);
+        return fullSlug === expectedSlug || fullSlug === memberSlug;
       };
       const mediaValid = Boolean(media && typeof media === 'object' && matchesChar(media.character));
       const mediaUrls = mediaValid ? extractCharacterMedia(media) : { avatarUrl: null, renderUrl: null };

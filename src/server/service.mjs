@@ -1,4 +1,4 @@
-import { saveGuildBankHistory, loadGuildBankHistory } from './guildBankHistory.mjs';
+import { guildBankHistoryToBankLog, saveGuildBankHistory, loadGuildBankHistory } from './guildBankHistory.mjs';
 import { randomUUID } from 'node:crypto';
 import { getPool, transaction } from './db.mjs';
 import { cookies, createSession, getIdentity, hash, localMode, opaque, requireOrigin, secureTransport, sessionCookie, signSyncToken, verifySyncToken } from './auth.mjs';
@@ -2000,7 +2000,8 @@ export async function handleSync(request, address) {
                 .filter(b => b.sourceKind === 'guild-bank' || desigNames.has(normalize(b.name)))
                 .flatMap(b => (b.items ?? []).map(i => i.itemId));
               const { eligible: preLog } = filterDesignatedBankLog(value.bankLog, preState.designatedBanks);
-              const logItemIds = preLog.map(e => e.itemId ?? e.itemID).filter(Boolean);
+              const historyLog = guildBankHistoryToBankLog(value.guildBankHistory);
+              const logItemIds = [...preLog, ...historyLog].map(e => e.itemId ?? e.itemID).filter(Boolean);
               const cappedIds = [...new Set([...eligibleBankIds, ...logItemIds])].slice(0, 200);
               if (cappedIds.length) {
                 prefetchedAhContext = await resolveGuildAhContext(preDb, preGuild);
@@ -2082,13 +2083,15 @@ export async function handleSync(request, address) {
         await reconcileFulfilledRequests(db, guild.id, merged);
       }
       const { eligible: eligibleBankLog, skipped: skippedBankLog } = filterDesignatedBankLog(value.bankLog, guildState.designatedBanks);
-      const beforeDonorReps = eligibleBankLog.length
-        ? await captureBeforeDonorReps(db, guild.id, merged, eligibleBankLog)
+      const historyBankLog = guildBankHistoryToBankLog(value.guildBankHistory);
+      const allBankLog = [...eligibleBankLog, ...historyBankLog];
+      const beforeDonorReps = allBankLog.length
+        ? await captureBeforeDonorReps(db, guild.id, merged, allBankLog)
         : new Map();
       let txImportResult = null;
-      if (eligibleBankLog.length) {
+      if (allBankLog.length) {
         const ahCtx = prefetchedAhContext ?? await resolveGuildAhContext(db, guild);
-        txImportResult = await importBankTransactions(db, guild.id, eligibleBankLog, guild.region, fetch, prefetchedPrices, ahCtx);
+        txImportResult = await importBankTransactions(db, guild.id, allBankLog, guild.region, fetch, prefetchedPrices, ahCtx);
       }
       await db.query('UPDATE sync_tokens SET last_used_at=$1 WHERE id=$2',[now,claims.jti]);
       await queueSyncNotifications(db, guild, guildState, merged, txImportResult, beforeDonorReps, postCommit, origin);
@@ -2156,13 +2159,15 @@ export async function handleSync(request, address) {
       await reconcileFulfilledRequests(db, guild.id, merged);
     }
     const { eligible: eligibleBankLog, skipped: skippedBankLog } = filterDesignatedBankLog(value.bankLog, guildState.designatedBanks);
-    const beforeDonorReps = eligibleBankLog.length
-      ? await captureBeforeDonorReps(db, guild.id, merged, eligibleBankLog)
+    const historyBankLog = guildBankHistoryToBankLog(value.guildBankHistory);
+    const allBankLog = [...eligibleBankLog, ...historyBankLog];
+    const beforeDonorReps = allBankLog.length
+      ? await captureBeforeDonorReps(db, guild.id, merged, allBankLog)
       : new Map();
     let txImportResult = null;
-    if (eligibleBankLog.length) {
+    if (allBankLog.length) {
       const ahCtx = prefetchedAhContext ?? await resolveGuildAhContext(db, guild);
-      txImportResult = await importBankTransactions(db, guild.id, eligibleBankLog, guild.region, fetch, prefetchedPrices, ahCtx);
+      txImportResult = await importBankTransactions(db, guild.id, allBankLog, guild.region, fetch, prefetchedPrices, ahCtx);
     }
     await queueSyncNotifications(db, guild, guildState, merged, txImportResult, beforeDonorReps, postCommit, origin);
     return {ok:true,message:'Snapshot synced.',...(skippedBankLog ? {skippedBankLog} : {})};
