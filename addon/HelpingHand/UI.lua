@@ -1,30 +1,21 @@
 local H = HelpingHand
 local window, content, status, statusIcon, iconLabel, iconBadge
-local tabs = {}
+local tabButtons = {}
+local activeTab = "Guild"
+local selectedRecapKey = "7"
 
-local function label(parent, value, x, y, width)
-    local field = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    field:SetPoint("TOPLEFT", x, y)
-    field:SetWidth(width or 520)
-    field:SetJustifyH("LEFT")
-    field:SetTextColor(0.92, 0.92, 0.94)
-    field:SetText(value)
-    return field
-end
+local TABS = {
+    { id = "Guild", label = "Guild" },
+    { id = "Characters", label = "Characters" },
+}
 
-local function button(parent, value, x, y, fn, width)
-    local control = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    control:SetSize(width or 180, 32)
-    control:SetPoint("TOPLEFT", x, y)
-    control:SetText(value)
-    control:SetScript("OnClick", fn)
-    return control
-end
-
-local function clear()
-    for _, child in ipairs({content:GetChildren()}) do child:Hide() end
-    for _, region in ipairs({content:GetRegions()}) do region:Hide() end
-end
+local POST_ROWS = {
+    { key = "1", label = "24-hour Guild Recap", cmd = "/hh recap 24h" },
+    { key = "7", label = "7-day Guild Recap", cmd = "/hh recap 7d" },
+    { key = "30", label = "30-day Guild Recap", cmd = "/hh recap 30d" },
+    { key = "0", label = "All-time Guild Recap", cmd = "/hh recap all" },
+    { key = "leaderboard", label = "Guild Leaderboard", cmd = "/hh leaderboard" },
+}
 
 local function printLocal(msg)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
@@ -32,14 +23,16 @@ local function printLocal(msg)
     end
 end
 
-local selectedRecapKey = "7"
+local function showTooltip(owner, buildFn)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    buildFn(GameTooltip)
+    GameTooltip:Show()
+end
 
-local RECAP_PERIODS = {
-    { key = "1", label = "24h", width = 64 },
-    { key = "7", label = "7d", width = 64 },
-    { key = "30", label = "30d", width = 64 },
-    { key = "0", label = "All time", width = 88 },
-}
+local function hideTooltip()
+    if GameTooltip then GameTooltip:Hide() end
+end
 
 local function normalizeRecapKey(period)
     local p = type(period) == "string" and period:lower() or ""
@@ -63,23 +56,28 @@ local function recapLabel(key)
     return "7d"
 end
 
+local function recapLinesFor(key)
+    local data = type(HelpingHand_SyncedRecap) == "table" and HelpingHand_SyncedRecap or nil
+    local lines = data and type(data[key]) == "table" and data[key] or nil
+    return (lines and #lines > 0) and lines or nil
+end
+
 function H.PostRecap(period, previewOnly)
     local key = normalizeRecapKey(period)
     local labelText = recapLabel(key)
-    local data = type(HelpingHand_SyncedRecap) == "table" and HelpingHand_SyncedRecap or nil
-    local lines = data and type(data[key]) == "table" and data[key] or nil
-    if not lines or #lines == 0 then
-        local msg = "No synced " .. labelText .. " recap found yet. Sync in the desktop app, then /reload."
+    local lines = recapLinesFor(key)
+    if not lines then
+        local msg = "No synced " .. labelText .. " post found yet. Sync in the desktop app, then /reload."
         printLocal(msg)
         if status then status:SetText(msg) end
         return false, msg
     end
     if previewOnly then
-        printLocal("Preview (" .. labelText .. " recap, " .. #lines .. " parts):")
+        printLocal("Preview (" .. labelText .. ", " .. #lines .. " parts):")
         for _, line in ipairs(lines) do
             printLocal("/g " .. tostring(line))
         end
-        if status then status:SetText("Previewed " .. #lines .. " " .. labelText .. " recap part(s) in your chat window.") end
+        if status then status:SetText("Previewed " .. #lines .. " " .. labelText .. " part(s) in your chat window.") end
         return true
     end
     local sendChat = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
@@ -109,86 +107,202 @@ function H.PostRecap(period, previewOnly)
             end)
         end
     end
-    local doneMsg = "Posting " .. #lines .. " " .. labelText .. " recap part(s) to guild chat."
+    local doneMsg = "Posting " .. #lines .. " " .. labelText .. " part(s) to guild chat."
     printLocal(doneMsg)
     if status then status:SetText(doneMsg) end
     return true, doneMsg
 end
 
-local function capture(guild)
-    local _, message = H.Capture(guild)
-    status:SetText(message)
+local function clearContent()
+    for _, child in ipairs({content:GetChildren()}) do child:Hide() end
+    for _, region in ipairs({content:GetRegions()}) do region:Hide() end
 end
 
-local function tab(name)
-    clear()
-    for title, control in pairs(tabs) do
-        if title == name then control:LockHighlight() else control:UnlockHighlight() end
+local function makeLabel(parent, value, x, y, width, fontObj)
+    local field = parent:CreateFontString(nil, "OVERLAY", fontObj or "GameFontHighlight")
+    field:SetPoint("TOPLEFT", x, y)
+    field:SetWidth(width or 430)
+    field:SetJustifyH("LEFT")
+    field:SetText(value)
+    return field
+end
+
+local function makeDivider(parent, y)
+    local line = parent:CreateTexture(nil, "ARTWORK")
+    line:SetHeight(1)
+    line:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+    line:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, y)
+    line:SetColorTexture(0.55, 0.46, 0.28, 0.35)
+    return line
+end
+
+local function makeActionRow(parent, y, index, leftText, rightText, rightColor, onLeftClick, onRightClick, tooltipFn)
+    local row = CreateFrame("Button", nil, parent)
+    row:SetSize(parent:GetWidth(), 26)
+    row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+    local bg = row:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    if index % 2 == 0 then
+        bg:SetColorTexture(1, 1, 1, 0.035)
+    else
+        bg:SetColorTexture(0, 0, 0, 0)
     end
+
+    local hl = row:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    hl:SetBlendMode("ADD")
+    hl:SetAllPoints()
+
+    local left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    left:SetPoint("LEFT", row, "LEFT", 8, 0)
+    left:SetWidth(290)
+    left:SetJustifyH("LEFT")
+    left:SetText(leftText)
+
+    local right = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    right:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    right:SetJustifyH("RIGHT")
+    if rightColor then right:SetTextColor(rightColor[1], rightColor[2], rightColor[3]) end
+    right:SetText(rightText)
+
+    row:SetScript("OnClick", function(_, btn)
+        if btn == "RightButton" and onRightClick then
+            onRightClick()
+        elseif onLeftClick then
+            onLeftClick()
+        end
+    end)
+    if tooltipFn then
+        row:SetScript("OnEnter", function(self) showTooltip(self, tooltipFn) end)
+        row:SetScript("OnLeave", hideTooltip)
+    end
+    return row
+end
+
+local function capture(guild)
+    local _, message = H.Capture(guild)
+    if status then status:SetText(message) end
+end
+
+local function renderTab(name)
+    activeTab = name
+    for idx, t in ipairs(TABS) do
+        local btn = tabButtons[idx]
+        if btn then
+            if PanelTemplates_SelectTab and PanelTemplates_DeselectTab then
+                if t.id == name then PanelTemplates_SelectTab(btn) else PanelTemplates_DeselectTab(btn) end
+            else
+                if t.id == name then btn:LockHighlight() else btn:UnlockHighlight() end
+            end
+        end
+    end
+    clearContent()
+
     if name == "Characters" then
         local identity = H.Identity()
-        label(content, "Character: " .. (identity and identity.name or "Unavailable"), 0, 0)
-        label(content, "Realm: " .. (identity and identity.realm or "Unavailable"), 0, -28)
-        local names = {}
-        for _, p in ipairs(H.Professions() or {}) do names[#names + 1] = p.name .. " " .. p.rank .. "/" .. p.maxRank end
-        label(content, #names > 0 and table.concat(names, "\n") or "Open your Skills window to load professions.", 0, -72)
-        button(content, "Capture my data", 0, -184, function() capture(false) end)
-        status:SetText("Auto-captures on /reload or logout. Use the desktop app to sync.")
+        makeLabel(content, "Character: " .. (identity and identity.name or "Unavailable"), 4, -4, 300, "GameFontNormal")
+        makeLabel(content, "Realm: " .. (identity and identity.realm or "Unavailable"), 4, -24, 300, "GameFontHighlightSmall")
+
+        local capBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        capBtn:SetSize(136, 24)
+        capBtn:SetPoint("TOPRIGHT", content, "TOPRIGHT", -2, -4)
+        capBtn:SetText("Capture my data")
+        capBtn:SetScript("OnClick", function() capture(false) end)
+
+        makeDivider(content, -48)
+        makeLabel(content, "Professions", 4, -58, 300, "GameFontNormal")
+
+        local profs = H.Professions() or {}
+        if #profs > 0 then
+            for i, p in ipairs(profs) do
+                makeActionRow(
+                    content,
+                    -78 - (i - 1) * 26,
+                    i,
+                    p.name or "Profession",
+                    tostring(p.rank or 0) .. " / " .. tostring(p.maxRank or 0),
+                    { 0.90, 0.80, 0.50 }
+                )
+            end
+        else
+            local empty = makeLabel(content, "Open your Skills window in-game to load professions.", 8, -84, 420, "GameFontDisable")
+            empty:SetJustifyH("LEFT")
+        end
+
+        status:SetText("Auto-captures on /reload or logout. Sync via the desktop app.")
     else
         local info = H.BankSyncStatus and H.BankSyncStatus() or { summary = "Ready.", lines = {} }
-        label(content, "Bank status: " .. (info.summary or "Ready."), 0, 0)
-        local detailText = #(info.lines or {}) > 0 and table.concat(info.lines, "\n") or "No native bank scans recorded yet."
-        label(content, detailText, 0, -28)
-        label(content, "Opening bank, mail, or trades on a gbank alt records inventory & donations.", 0, -82)
+        makeLabel(content, info.summary or "Ready.", 4, -4, 300, "GameFontNormal")
+        local detailText = #(info.lines or {}) > 0 and table.concat(info.lines, "\n") or "No bank scans recorded yet."
+        local detail = makeLabel(content, detailText, 4, -24, 300, "GameFontHighlightSmall")
+        detail:SetTextColor(0.75, 0.72, 0.64)
 
-        local recapInfoLabel = label(content, "", 0, -144)
-        local periodButtons = {}
-        local postBtn
-        local function refreshRecapControls()
-            for _, p in ipairs(RECAP_PERIODS) do
-                local btn = periodButtons[p.key]
-                if btn then
-                    if p.key == selectedRecapKey then btn:LockHighlight() else btn:UnlockHighlight() end
-                end
-            end
-            local lbl = recapLabel(selectedRecapKey)
-            local lines = type(HelpingHand_SyncedRecap) == "table" and type(HelpingHand_SyncedRecap[selectedRecapKey]) == "table" and HelpingHand_SyncedRecap[selectedRecapKey] or nil
+        local capBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        capBtn:SetSize(136, 24)
+        capBtn:SetPoint("TOPRIGHT", content, "TOPRIGHT", -2, -4)
+        capBtn:SetText("Capture guild data")
+        capBtn:SetScript("OnClick", function() capture(true) end)
+        capBtn:SetScript("OnEnter", function(self)
+            showTooltip(self, function(tip)
+                tip:AddLine("Capture Guild Data", 1, 0.88, 0.55)
+                tip:AddLine("Saves roster, bank inventory, and guild bank logs to SavedVariables for the desktop sync app.", 0.9, 0.9, 0.9, true)
+            end)
+        end)
+        capBtn:SetScript("OnLeave", hideTooltip)
+
+        makeDivider(content, -74)
+        makeLabel(content, "Guild Chat Posts", 4, -84, 260, "GameFontNormal")
+        local hint = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        hint:SetPoint("TOPRIGHT", content, "TOPRIGHT", -4, -85)
+        hint:SetTextColor(0.65, 0.62, 0.56)
+        hint:SetText("Left-click: Post /g  ·  Right-click: Preview")
+
+        for i, item in ipairs(POST_ROWS) do
+            local lines = recapLinesFor(item.key)
             local count = lines and #lines or 0
-            if count > 0 then
-                recapInfoLabel:SetText(lbl .. " recap ready (" .. count .. " part" .. (count == 1 and "" or "s") .. "). Or /hh recap [24h|7d|30d|all]")
-            else
-                recapInfoLabel:SetText("No " .. lbl .. " recap synced yet. Sync in desktop app, then /reload.")
-            end
-            if postBtn then
-                postBtn:SetText("Post " .. lbl .. " Recap")
-            end
+            local rightText = count > 0 and (count .. (count == 1 and " part" or " parts")) or "Not synced"
+            local rightColor = count > 0 and { 0.42, 0.88, 0.48 } or { 0.55, 0.55, 0.58 }
+            local key = item.key
+            local rowLabel = item.label
+            local cmdText = item.cmd
+
+            makeActionRow(
+                content,
+                -106 - (i - 1) * 28,
+                i,
+                rowLabel,
+                rightText,
+                rightColor,
+                function()
+                    selectedRecapKey = key
+                    H.PostRecap(key, false)
+                end,
+                function()
+                    selectedRecapKey = key
+                    H.PostRecap(key, true)
+                end,
+                function(tip)
+                    tip:AddLine(rowLabel, 1, 0.88, 0.55)
+                    tip:AddLine("Slash command: " .. cmdText, 0.65, 0.65, 0.68)
+                    local synced = recapLinesFor(key)
+                    if synced then
+                        tip:AddLine(" ")
+                        for _, line in ipairs(synced) do
+                            tip:AddLine("/g " .. tostring(line), 0.25, 1.0, 0.25, true)
+                        end
+                        tip:AddLine(" ")
+                        tip:AddLine("Left-click to post to /g  ·  Right-click to preview locally", 0.75, 0.72, 0.64)
+                    else
+                        tip:AddLine(" ")
+                        tip:AddLine("Not synced yet. Click Sync Now in the desktop app, then /reload.", 0.85, 0.65, 0.45, true)
+                    end
+                end
+            )
         end
 
-        local px = 0
-        for _, p in ipairs(RECAP_PERIODS) do
-            local key = p.key
-            local btn = button(content, p.label, px, -110, function()
-                selectedRecapKey = key
-                refreshRecapControls()
-            end, p.width)
-            btn:SetHeight(24)
-            periodButtons[key] = btn
-            px = px + p.width + 6
-        end
-
-        button(content, "Capture guild data", 0, -172, function() capture(true) end, 168)
-        postBtn = button(content, "Post 7d Recap", 178, -172, function() H.PostRecap(selectedRecapKey, false) end, 178)
-        button(content, "Preview Recap", 366, -172, function() H.PostRecap(selectedRecapKey, true) end, 146)
-
-        local lbLines = type(HelpingHand_SyncedRecap) == "table" and type(HelpingHand_SyncedRecap["leaderboard"]) == "table" and HelpingHand_SyncedRecap["leaderboard"] or nil
-        local lbCount = lbLines and #lbLines or 0
-        local lbText = lbCount > 0 and ("Leaderboard ready (" .. lbCount .. " part" .. (lbCount == 1 and "" or "s") .. "). Or /hh leaderboard") or "No leaderboard synced yet. Sync in desktop app, then /reload."
-        label(content, lbText, 0, -214)
-        button(content, "Post Leaderboard", 0, -238, function() H.PostRecap("leaderboard", false) end, 178)
-        button(content, "Preview Leaderboard", 188, -238, function() H.PostRecap("leaderboard", true) end, 178)
-
-        refreshRecapControls()
-        status:SetText("Use /hh recap [24h|7d|30d|all] or /hh leaderboard [preview].")
+        status:SetText("Hover any post to preview. Drag HH badge to reposition.")
     end
 end
 
@@ -267,11 +381,77 @@ function H.InitStatusIcon()
         GameTooltip:AddLine("Left-click: Open window  ·  Drag: Move icon", 0.62, 0.58, 0.50)
         GameTooltip:Show()
     end)
-    statusIcon:SetScript("OnLeave", function()
-        if GameTooltip then GameTooltip:Hide() end
-    end)
+    statusIcon:SetScript("OnLeave", hideTooltip)
 
     H.UpdateStatusIcon()
+end
+
+local function createTabButton(parent, idx, labelText)
+    local name = "HelpingHandWindowTab" .. idx
+    local ok, btn = pcall(CreateFrame, "Button", name, parent, "PanelTabButtonTemplate")
+    if not ok or not btn then
+        ok, btn = pcall(CreateFrame, "Button", name, parent, "CharacterFrameTabButtonTemplate")
+    end
+    if not ok or not btn then
+        btn = CreateFrame("Button", name, parent, "UIPanelButtonTemplate")
+        btn:SetSize(96, 26)
+    end
+    btn:SetID(idx)
+    btn:SetText(labelText)
+    return btn
+end
+
+local function buildWindow()
+    if window then return end
+    local f = CreateFrame("Frame", "HelpingHandWindow", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(480, 340)
+    f:SetPoint("CENTER")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:SetClampedToScreen(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:Hide()
+
+    if UISpecialFrames then
+        table.insert(UISpecialFrames, "HelpingHandWindow")
+    end
+    if f.TitleText then
+        f.TitleText:SetText("Helping Hand")
+    end
+
+    content = CreateFrame("Frame", nil, f)
+    content:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -34)
+    content:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 30)
+
+    status = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    status:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 10)
+    status:SetWidth(448)
+    status:SetJustifyH("LEFT")
+    status:SetTextColor(0.74, 0.72, 0.66)
+
+    for idx, t in ipairs(TABS) do
+        local tabBtn = createTabButton(f, idx, t.label)
+        if idx == 1 then
+            tabBtn:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 12, 2)
+        else
+            tabBtn:SetPoint("LEFT", tabButtons[idx - 1], "RIGHT", -14, 0)
+        end
+        tabBtn:SetScript("OnClick", function()
+            renderTab(t.id)
+        end)
+        if PanelTemplates_TabResize then
+            pcall(PanelTemplates_TabResize, tabBtn, 0)
+        end
+        tabButtons[idx] = tabBtn
+    end
+    if PanelTemplates_SetNumTabs then
+        pcall(PanelTemplates_SetNumTabs, f, #TABS)
+    end
+
+    window = f
+    renderTab("Guild")
 end
 
 function H.Toggle(msg)
@@ -311,28 +491,13 @@ function H.Toggle(msg)
         end
         return
     end
-    if window then window:SetShown(not window:IsShown()) return end
-    window = CreateFrame("Frame", "HelpingHandWindow", UIParent, "BackdropTemplate")
-    window:SetSize(580, 468)
-    window:SetPoint("CENTER")
-    window:SetMovable(true)
-    window:EnableMouse(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", window.StartMoving)
-    window:SetScript("OnDragStop", window.StopMovingOrSizing)
-    window:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
-    window:SetBackdropColor(0.06, 0.07, 0.09, 0.98)
-    window:SetBackdropBorderColor(0.3, 0.32, 0.38, 1)
-    label(window, "Helping Hand", 16, -18)
-    button(window, "X", 530, -8, function() window:Hide() end, 32)
-    for i, name in ipairs({"Characters", "Guild"}) do
-        tabs[name] = button(window, name, 16 + (i - 1) * 184, -56, function() tab(name) end, 176)
+    buildWindow()
+    if window:IsShown() then
+        window:Hide()
+    else
+        window:Show()
+        renderTab(activeTab)
     end
-    content = CreateFrame("Frame", nil, window)
-    content:SetPoint("TOPLEFT", 24, -112)
-    content:SetSize(532, 280)
-    status = label(window, "", 24, -400, 532)
-    tab("Guild")
 end
 
 SLASH_HELPINGHAND1 = "/hh"
