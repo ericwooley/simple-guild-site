@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildActivityHighlights, buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug, tokenizePlugText } from '../src/server/activityHighlights.mjs';
+import { reconcileNewGuildBankEntries } from '../src/server/guildBankHistory.mjs';
 
 test('sanitizeProfilePlug normalizes whitespace and enforces 160-char cap', () => {
   assert.equal(sanitizeProfilePlug('  Free bags!\n\tWhisper me  '), 'Free bags! Whisper me');
@@ -148,21 +149,46 @@ test('buildGuildChatHighlights includes bank gold status and equipment in bank 7
   }
 });
 
-test('buildGuildLeaderboardMessages ranks primaries by reputation, helpers, and donors within WoW limits', () => {
+test('buildGuildLeaderboardMessages rolls up alt scores into primary and avoids truncating 5th place', () => {
   const roster = [
-    { name: 'Omaron', primaryCharacter: null, reputationCount: 285, reputation: { label: 'Honored' }, commendationCount: 1, helpingPoints: 15, donatedCopper: 1350000 },
-    { name: 'Linda', primaryCharacter: { id: '1', name: 'Omaron' }, reputationCount: 285, reputation: { label: 'Honored' }, commendationCount: 0, helpingPoints: 0, donatedCopper: 1350000 },
-    { name: 'Eowyn', primaryCharacter: null, reputationCount: 120, reputation: { label: 'Friendly' }, commendationCount: 3, helpingPoints: 45, donatedCopper: 22000 },
-    { name: 'Mortull', primaryCharacter: null, reputationCount: 95, reputation: { label: 'Friendly' }, commendationCount: 0, helpingPoints: 0, donatedCopper: 118000 },
+    { id: '1', name: 'Omaron Skyflame', primaryCharacter: null, reputationCount: 200, reputation: { label: 'Friendly' }, commendationCount: 1, helpingPoints: 15, donatedCopper: 1000000 },
+    { id: '2', name: 'Linda Helpinghand', primaryCharacter: { id: '1', name: 'Omaron Skyflame' }, reputationCount: 85, reputation: { label: 'Neutral' }, commendationCount: 2, helpingPoints: 30, donatedCopper: 350000 },
+    { id: '3', name: 'Eowyn Strider', primaryCharacter: null, reputationCount: 120, reputation: { label: 'Friendly' }, commendationCount: 3, helpingPoints: 45, donatedCopper: 22000 },
+    { id: '4', name: 'Mortull Coil', primaryCharacter: null, reputationCount: 95, reputation: { label: 'Friendly' }, commendationCount: 1, helpingPoints: 15, donatedCopper: 118000 },
+    { id: '5', name: 'Aspen Pemberton', primaryCharacter: null, reputationCount: 80, reputation: { label: 'Friendly' }, commendationCount: 1, helpingPoints: 15, donatedCopper: 50000 },
+    { id: '6', name: 'Farawynn Stormshadow', primaryCharacter: null, reputationCount: 70, reputation: { label: 'Friendly' }, commendationCount: 1, helpingPoints: 15, donatedCopper: 40000 },
   ];
   const messages = buildGuildLeaderboardMessages(roster, { formatCopper: (c) => `${Math.floor(c / 10000)}g` });
   const combined = messages.join(' ');
-  assert.ok(combined.includes('[Guild Leaderboard] Top Reputation: #1 Omaron (Honored, 285 pts), #2 Eowyn (Friendly, 120 pts), #3 Mortull (Friendly, 95 pts)'));
-  assert.ok(combined.includes('Top Helpers: #1 Eowyn (3 thanks), #2 Omaron (1 thank)'));
-  assert.ok(combined.includes('Top Donors: #1 Omaron (135g), #2 Mortull (11g), #3 Eowyn (2g)'));
-  assert.ok(!combined.includes('Linda'), 'Should exclude linked alts from leaderboard');
+  assert.ok(combined.includes('#1 Omaron Skyflame') && combined.includes('285 pts'), 'Should roll alt rep into primary');
+  assert.ok(combined.includes('#5 Farawynn Stormshadow'), 'Should include 5th place without truncating');
+  assert.ok(combined.includes('Omaron Skyflame (135g)'), 'Should roll alt donations into primary');
+  assert.ok(!combined.includes('Linda Helpinghand'), 'Should not list linked alt separately');
   for (const msg of messages) {
     assert.ok(!msg.includes('|'));
     assert.ok(msg.length <= 255);
   }
+});
+
+test('reconcileNewGuildBankEntries deduplicates overlapping captures across hour boundaries while keeping distinct identical deposits', () => {
+  const prevObs = 1796241900; // :25
+  const nextObs = 1796242500; // :35
+  const prevEntries = [
+    { type: 'deposit', actor: 'Aspen', itemId: 2589, count: 20, ageSeconds: 3600 },
+    { type: 'deposit', actor: 'Aspen', itemId: 2589, count: 20, ageSeconds: 3600 },
+  ];
+  // Same two deposits rescanned 10 min later + 1 new deposit at the tail
+  const nextEntries = [
+    { type: 'deposit', actor: 'Aspen', itemId: 2589, count: 20, ageSeconds: 3600 },
+    { type: 'deposit', actor: 'Aspen', itemId: 2589, count: 20, ageSeconds: 3600 },
+    { type: 'deposit', actor: 'Celene', itemId: 4245, count: 1, ageSeconds: 0 },
+  ];
+  const added = reconcileNewGuildBankEntries(prevObs, prevEntries, nextObs, nextEntries);
+  assert.equal(added.length, 1);
+  assert.equal(added[0].actor, 'Celene');
+  assert.equal(added[0].itemId, 4245);
+
+  // Exact rescan with no new entries returns empty
+  const none = reconcileNewGuildBankEntries(prevObs, prevEntries, nextObs, prevEntries);
+  assert.equal(none.length, 0);
 });

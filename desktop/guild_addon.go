@@ -13,14 +13,16 @@ import (
 )
 
 type guildAddonBankItem struct {
-	ItemID  int    `json:"itemId"`
-	Name    string `json:"name"`
-	Count   int    `json:"count"`
-	Quality int    `json:"q"`
-	Class   string `json:"cls"`
-	Loc     string `json:"loc"`
-	Donor   string `json:"donor"`
-	AgeDays *int   `json:"ageDays"`
+	ItemID    int    `json:"itemId"`
+	SuffixID  int    `json:"suffixId"`
+	EnchantID int    `json:"enchantId"`
+	Name      string `json:"name"`
+	Count     int    `json:"count"`
+	Quality   int    `json:"q"`
+	Class     string `json:"cls"`
+	Loc       string `json:"loc"`
+	Donor     string `json:"donor"`
+	AgeDays   *int   `json:"ageDays"`
 }
 
 type guildAddonCrafter struct {
@@ -97,8 +99,8 @@ func formatGuildAddonLua(d guildAddonDataResponse) string {
 		if it.AgeDays != nil {
 			ageStr = fmt.Sprintf("%d", *it.AgeDays)
 		}
-		b.WriteString(fmt.Sprintf("    { itemId = %d, name = %s, count = %d, q = %d, cls = %s, loc = %s, donor = %s, ageDays = %s },\n",
-			it.ItemID, luaQuote(it.Name), it.Count, it.Quality, luaQuote(it.Class), luaQuote(it.Loc), luaQuote(it.Donor), ageStr))
+		b.WriteString(fmt.Sprintf("    { itemId = %d, suffixId = %d, enchantId = %d, name = %s, count = %d, q = %d, cls = %s, loc = %s, donor = %s, ageDays = %s },\n",
+			it.ItemID, it.SuffixID, it.EnchantID, luaQuote(it.Name), it.Count, it.Quality, luaQuote(it.Class), luaQuote(it.Loc), luaQuote(it.Donor), ageStr))
 	}
 	b.WriteString("  },\n")
 
@@ -124,18 +126,18 @@ func formatGuildAddonLua(d guildAddonDataResponse) string {
 	b.WriteString("  },\n")
 
 	if d.FrontMessage != nil {
-		b.WriteString(fmt.Sprintf("  frontMessage = { title = %s, text = %s },\n", luaQuote(d.FrontMessage.Title), luaQuote(d.FrontMessage.Text)))
+		b.WriteString(fmt.Sprintf("  frontMessage = { title = %s, text = %s },\n", luaQuote(d.FrontMessage.Title), luaQuoteMultiline(d.FrontMessage.Text)))
 	}
 
 	b.WriteString("  news = {\n")
 	for _, n := range d.News {
-		b.WriteString(fmt.Sprintf("    { title = %s, author = %s, text = %s },\n", luaQuote(n.Title), luaQuote(n.Author), luaQuote(n.Text)))
+		b.WriteString(fmt.Sprintf("    { title = %s, author = %s, text = %s },\n", luaQuote(n.Title), luaQuote(n.Author), luaQuoteMultiline(n.Text)))
 	}
 	b.WriteString("  },\n")
 
 	b.WriteString("  macros = {\n")
 	for _, m := range d.Macros {
-		b.WriteString(fmt.Sprintf("    { title = %s, body = %s },\n", luaQuote(m.Title), luaQuote(m.Body)))
+		b.WriteString(fmt.Sprintf("    { title = %s, body = %s },\n", luaQuote(m.Title), luaQuoteMultiline(m.Body)))
 	}
 	b.WriteString("  },\n")
 

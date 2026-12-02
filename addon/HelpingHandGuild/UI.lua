@@ -120,7 +120,7 @@ local function renderBank(q)
             row:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, -y)
             y = y + 26
 
-            local tex = type(GetItemIcon) == "function" and item.itemId and GetItemIcon(item.itemId) or nil
+            local tex = G.GetItemIcon(item.itemId)
             if tex then
                 row.icon:SetTexture(tex)
                 row.icon:Show()
@@ -143,12 +143,14 @@ local function renderBank(q)
             local captured = item
             row:SetScript("OnEnter", function(self)
                 showTooltip(self, function(tip)
+                    local linked = false
                     if captured.itemId and tip.SetHyperlink then
-                        local ok = pcall(tip.SetHyperlink, tip, "item:" .. captured.itemId)
-                        if not ok then
-                            tip:AddLine(captured.name or "Item", r, g, b)
-                        end
-                    else
+                        linked = pcall(tip.SetHyperlink, tip, G.BuildItemString(captured.itemId, captured.suffixId, captured.enchantId))
+                    end
+                    if not linked and captured.itemId and tip.SetItemByID then
+                        linked = pcall(tip.SetItemByID, tip, captured.itemId)
+                    end
+                    if not linked then
                         tip:AddLine(captured.name or "Item", r, g, b)
                     end
                     tip:AddLine(" ")
@@ -167,9 +169,9 @@ local function renderBank(q)
             end)
             row:SetScript("OnLeave", hideTooltip)
             row:SetScript("OnClick", function()
-                if IsShiftKeyDown and IsShiftKeyDown() and captured.itemId and GetItemInfo and ChatEdit_InsertLink then
-                    local _, link = GetItemInfo(captured.itemId)
-                    if link then ChatEdit_InsertLink(link) end
+                if IsShiftKeyDown and IsShiftKeyDown() then
+                    local link = G.GetItemLink(captured)
+                    if link then G.InsertChatLink(link) end
                 end
             end)
         end
@@ -308,6 +310,47 @@ local function renderMembers(q)
     return shown, y, "No guild members match your search."
 end
 
+local copyFrame, copyEditBox
+local function openMacroCopyBox(title, body)
+    if not copyFrame then
+        local cf = CreateFrame("Frame", "HelpingHandGuildCopyFrame", UIParent, "BasicFrameTemplateWithInset")
+        cf:SetSize(460, 180)
+        cf:SetPoint("CENTER")
+        cf:SetFrameStrata("DIALOG")
+        cf:SetMovable(true)
+        cf:EnableMouse(true)
+        cf:RegisterForDrag("LeftButton")
+        cf:SetScript("OnDragStart", cf.StartMoving)
+        cf:SetScript("OnDragStop", cf.StopMovingOrSizing)
+        if UISpecialFrames then table.insert(UISpecialFrames, "HelpingHandGuildCopyFrame") end
+
+        local sf = CreateFrame("ScrollFrame", "HelpingHandGuildCopyScroll", cf, "UIPanelScrollFrameTemplate")
+        sf:SetPoint("TOPLEFT", cf, "TOPLEFT", 14, -34)
+        sf:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", -32, 30)
+
+        local eb = CreateFrame("EditBox", nil, sf)
+        eb:SetMultiLine(true)
+        eb:SetFontObject("ChatFontNormal")
+        eb:SetWidth(400)
+        eb:SetAutoFocus(true)
+        eb:SetScript("OnEscapePressed", function() cf:Hide() end)
+        sf:SetScrollChild(eb)
+
+        local hint = cf:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        hint:SetPoint("BOTTOMLEFT", cf, "BOTTOMLEFT", 14, 10)
+        hint:SetText("Press Ctrl+C / Cmd+C to copy, then paste into /macro (Esc to close)")
+        hint:SetTextColor(0.75, 0.72, 0.64)
+
+        copyEditBox = eb
+        copyFrame = cf
+    end
+    if copyFrame.TitleText then copyFrame.TitleText:SetText(title or "Copy Macro") end
+    copyEditBox:SetText(body or "")
+    copyFrame:Show()
+    copyEditBox:SetFocus()
+    copyEditBox:HighlightText()
+end
+
 local function renderGuild(q)
     local d = G.Data()
     local shown = 0
@@ -355,11 +398,14 @@ local function renderGuild(q)
 
     for _, macro in ipairs(d.macros or {}) do
         local body = tostring(macro.body or "")
+        local isMultiline = body:find("\n", 1, true) ~= nil
         addEntry(macro.title or "Guild Macro", "Macro", body, function()
-            if ChatFrame_OpenChat then
+            if isMultiline then
+                openMacroCopyBox(macro.title or "Guild Macro", body)
+            elseif ChatFrame_OpenChat then
                 ChatFrame_OpenChat(body)
             end
-        end, "Click to load into your chat box")
+        end, isMultiline and "Click to copy multiline macro for /macro" or "Click to load into your chat box")
     end
 
     return shown, y, "No guild announcements, news, or macros synced yet."
@@ -412,30 +458,45 @@ local function selectTab(id)
     refreshList()
 end
 
+local function createTabButton(parent, idx, label)
+    local name = "HelpingHandGuildFrameTab" .. idx
+    local ok, btn = pcall(CreateFrame, "Button", name, parent, "PanelTabButtonTemplate")
+    if not ok or not btn then
+        ok, btn = pcall(CreateFrame, "Button", name, parent, "CharacterFrameTabButtonTemplate")
+    end
+    if not ok or not btn then
+        btn = CreateFrame("Button", name, parent, "UIPanelButtonTemplate")
+        btn:SetSize(96, 26)
+    end
+    btn:SetID(idx)
+    btn:SetText(label)
+    return btn
+end
+
 local function buildWindow()
     if frame then return end
-    frame = CreateFrame("Frame", "HelpingHandGuildFrame", UIParent, "BasicFrameTemplateWithInset")
-    frame:SetSize(520, 440)
-    frame:SetPoint("CENTER")
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    frame:SetClampedToScreen(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    frame:Hide()
+    local f = CreateFrame("Frame", "HelpingHandGuildFrame", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(520, 440)
+    f:SetPoint("CENTER")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:SetClampedToScreen(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:Hide()
 
     if UISpecialFrames then
         table.insert(UISpecialFrames, "HelpingHandGuildFrame")
     end
 
-    if frame.TitleText then
-        frame.TitleText:SetText("Helping Hand Guild")
+    if f.TitleText then
+        f.TitleText:SetText("Helping Hand Guild")
     end
 
-    searchBox = CreateFrame("EditBox", "HelpingHandGuildSearchBox", frame, "SearchBoxTemplate")
+    searchBox = CreateFrame("EditBox", "HelpingHandGuildSearchBox", f, "SearchBoxTemplate")
     searchBox:SetSize(250, 22)
-    searchBox:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -32)
+    searchBox:SetPoint("TOPLEFT", f, "TOPLEFT", 18, -32)
     searchBox:SetAutoFocus(false)
     searchBox:HookScript("OnTextChanged", function(self)
         searchQuery = self:GetText() or ""
@@ -445,7 +506,7 @@ local function buildWindow()
         self:ClearFocus()
     end)
 
-    local altCheck = CreateFrame("CheckButton", "HelpingHandGuildAltCheck", frame, "UICheckButtonTemplate")
+    local altCheck = CreateFrame("CheckButton", "HelpingHandGuildAltCheck", f, "UICheckButtonTemplate")
     altCheck:SetSize(22, 22)
     altCheck:SetPoint("LEFT", searchBox, "RIGHT", 14, 0)
     altCheck:SetChecked(HelpingHandGuildDB and HelpingHandGuildDB.showAltMains)
@@ -459,11 +520,11 @@ local function buildWindow()
         end)
     end)
     altCheck:SetScript("OnLeave", hideTooltip)
-    local altLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local altLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     altLabel:SetPoint("LEFT", altCheck, "RIGHT", 2, 0)
     altLabel:SetText("Alt mains in /g")
 
-    local tipCheck = CreateFrame("CheckButton", "HelpingHandGuildTipCheck", frame, "UICheckButtonTemplate")
+    local tipCheck = CreateFrame("CheckButton", "HelpingHandGuildTipCheck", f, "UICheckButtonTemplate")
     tipCheck:SetSize(22, 22)
     tipCheck:SetPoint("LEFT", altLabel, "RIGHT", 12, 0)
     tipCheck:SetChecked(HelpingHandGuildDB and HelpingHandGuildDB.showTooltips)
@@ -477,33 +538,31 @@ local function buildWindow()
         end)
     end)
     tipCheck:SetScript("OnLeave", hideTooltip)
-    local tipLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local tipLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     tipLabel:SetPoint("LEFT", tipCheck, "RIGHT", 2, 0)
     tipLabel:SetText("Tooltips")
 
-    scrollFrame = CreateFrame("ScrollFrame", "HelpingHandGuildScrollFrame", frame, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -62)
-    scrollFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -32, 32)
+    scrollFrame = CreateFrame("ScrollFrame", "HelpingHandGuildScrollFrame", f, "UIPanelScrollFrameTemplate")
+    scrollFrame:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -62)
+    scrollFrame:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 32)
 
     scrollChild = CreateFrame("Frame", nil, scrollFrame)
     scrollChild:SetSize(472, 1)
     scrollFrame:SetScrollChild(scrollChild)
 
-    emptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    emptyText = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     emptyText:SetPoint("CENTER", scrollFrame, "CENTER", 0, 0)
     emptyText:SetWidth(400)
     emptyText:SetJustifyH("CENTER")
 
-    footerText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    footerText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 10)
+    footerText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    footerText:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 10)
     footerText:SetTextColor(0.74, 0.72, 0.66)
 
     for idx, t in ipairs(TABS) do
-        local tabBtn = CreateFrame("Button", "HelpingHandGuildFrameTab" .. idx, frame, "CharacterFrameTabButtonTemplate")
-        tabBtn:SetID(idx)
-        tabBtn:SetText(t.label)
+        local tabBtn = createTabButton(f, idx, t.label)
         if idx == 1 then
-            tabBtn:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
+            tabBtn:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 12, 2)
         else
             tabBtn:SetPoint("LEFT", tabButtons[idx - 1], "RIGHT", -14, 0)
         end
@@ -516,9 +575,10 @@ local function buildWindow()
         tabButtons[idx] = tabBtn
     end
     if PanelTemplates_SetNumTabs then
-        pcall(PanelTemplates_SetNumTabs, frame, #TABS)
+        pcall(PanelTemplates_SetNumTabs, f, #TABS)
     end
 
+    frame = f
     selectTab("bank")
 end
 

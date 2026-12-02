@@ -22,7 +22,7 @@ import { percentileQualityClass } from './rarity.mjs';
 import { loadAccountCharacterProfessions, loadGuildState, saveGuildState } from './guildStore.mjs';
 import { sanitizeNewsHtml, stripHtmlText } from './sanitizeHtml.mjs';
 import { fetchForeverAhSnapshot, formatCopper, importBankTransactions, loadAhPriceMap, lookupMissingVendorPrices, prefetchVendorPrices, refreshGuildTransactionPrices, resolveGuildAhContext, saveFetchedCatalogItems } from './itemPrices.mjs';
-import { getOrCreateFeedbackShortUrl } from './feedbackLinks.mjs';
+import { buildShortFeedbackUrl, getOrCreateFeedbackShortUrl, loadCachedFeedbackShortUrls, renderMacroTemplate } from './feedbackLinks.mjs';
 import { rollupDonationTransactions } from './activityRollup.mjs';
 import { buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug } from './activityHighlights.mjs';
 import { buildBankAnalytics } from './bankAnalytics.mjs';
@@ -378,9 +378,9 @@ function maybeScheduleGuildBackgroundRefresh(guild, roster) {
   }
 }
 
-export async function getPortalData(request) {
+export async function getPortalData(request, { identityOverride = null, guildIdOverride = null } = {}) {
   const output = {...empty(),localTestLogin:localMode(request),battleNetConfigured:battleNetConfigured()};
-  const identity = await getIdentity(request);
+  const identity = identityOverride ?? await getIdentity(request);
   if (!identity) return output;
   const safeCharacter = (c, state = null, activeGuildSlug = null) => {
     const inActiveGuild = activeGuildSlug ? c.guildSlug === activeGuildSlug : true;
@@ -389,7 +389,7 @@ export async function getPortalData(request) {
   const accountCharactersRows = (await getPool().query(`SELECT id,name,realm,region,ruleset,level,class_name AS "className",race_name AS "raceName",faction,guild_name AS "guildName",guild_slug AS "guildSlug",guild_id AS "guildId",guild_rank AS "guildRank",guild_rank_index AS "guildRankIndex",equipped_item_level AS "equippedItemLevel",average_item_level AS "averageItemLevel",last_login_at AS "lastLoginAt",avatar_url AS "avatarUrl",render_url AS "renderUrl",is_main AS "isMain",verified,updated_at AS "updatedAt" FROM account_characters WHERE account_id=$1 ORDER BY level DESC NULLS LAST,name ASC`,[identity.id])).rows;
   const acctProfMap = await loadAccountCharacterProfessions(getPool(), accountCharactersRows.map(c => c.id));
   const accountCharactersRaw = accountCharactersRows.map(c => ({ ...c, professions: acctProfMap.get(c.id) ?? [] }));
-  const activeGuildId = await resolveActiveGuildId(getPool(), identity, accountCharactersRaw);
+  const activeGuildId = guildIdOverride ?? await resolveActiveGuildId(getPool(), identity, accountCharactersRaw);
   const notifRows = (await getPool().query(
     `SELECT id, title, body, link, read_at AS "readAt", created_at AS "createdAt" FROM account_notifications WHERE account_id=$1 ORDER BY created_at DESC LIMIT 30`,
     [identity.id]
@@ -1044,8 +1044,45 @@ async function computeCommendationAwards(db, guildId, authorAccountId, authorLev
   }
   return awards;
 }
+async function getPortalDataForSyncOrSession(request) {
+  const authHeader = request.headers.get('authorization') || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const rawToken = authHeader.slice(7).trim();
+    if (rawToken) {
+      const claims = verifySyncToken(rawToken);
+      const db = getPool();
+      const row = (await db.query(
+        `SELECT t.account_id AS "accountId", t.guild_id AS "guildId", t.scope,
+                a.battle_tag AS "battleTag", a.test_account AS "testAccount", a.email, a.email_verified AS "emailVerified",
+                a.email_opted_out AS "emailOptedOut", a.profile_plug AS "profilePlug", a.primary_character_id AS "primaryCharacterId",
+                m.role
+         FROM sync_tokens t
+         JOIN accounts a ON a.id = t.account_id
+         JOIN memberships m ON m.account_id = t.account_id AND m.guild_id = t.guild_id
+         WHERE t.id = $1 AND t.revoked_at IS NULL AND t.expires_at > clock_timestamp() AND m.active = true
+         LIMIT 1`,
+        [claims.jti]
+      )).rows[0];
+      need(row && row.accountId === claims.sub && row.guildId === claims.guild && row.scope === claims.scope, 'The sync token no longer has access.', 401);
+      const identity = {
+        id: row.accountId,
+        battleTag: row.battleTag,
+        testAccount: Boolean(row.testAccount),
+        role: row.role,
+        email: row.email ?? null,
+        emailVerified: Boolean(row.emailVerified),
+        emailOptedOut: Boolean(row.emailOptedOut),
+        profilePlug: row.profilePlug ?? null,
+        primaryCharacterId: row.primaryCharacterId ?? null,
+      };
+      return getPortalData(request, { identityOverride: identity, guildIdOverride: row.guildId });
+    }
+  }
+  return getPortalData(request);
+}
+
 export async function getGuildRecapData(request) {
-  const data = await getPortalData(request);
+  const data = await getPortalDataForSyncOrSession(request);
   need(data.account, 'Sign in before fetching guild recaps.', 401);
   need(data.guild, 'Verify your guild membership before fetching guild recaps.', 403);
   const guildName = data.guild.name || 'Band of the Helping Hand';
@@ -1068,7 +1105,7 @@ export async function getGuildRecapData(request) {
   };
 }
 export async function getGuildAddonData(request) {
-  const data = await getPortalData(request);
+  const data = await getPortalDataForSyncOrSession(request);
   need(data.account, 'Sign in before fetching guild addon data.', 401);
   need(data.guild, 'Verify your guild membership before fetching guild addon data.', 403);
   const guildName = data.guild.name || 'Band of the Helping Hand';
@@ -1082,6 +1119,8 @@ export async function getGuildAddonData(request) {
     const loc = (item.banks ?? []).map(b => b.sourceLabel || b.name).filter(Boolean).slice(0, 2).join(', ');
     return {
       itemId: Number(item.itemId) || 0,
+      suffixId: Number(item.suffixId) || 0,
+      enchantId: Number(item.enchantId) || 0,
       name: String(item.name || ''),
       count: Number(item.count) || 1,
       q: qualityIndex[item.qualityName] ?? 1,
@@ -1121,15 +1160,22 @@ export async function getGuildAddonData(request) {
 
   const primaryChar = (data.account.guildCharacters ?? []).find(gc => gc.id === data.account.primaryCharacterId)
     ?? (data.characters ?? []).find(c => c.isMain && c.verified)
+    ?? (data.account.guildCharacters ?? [])[0]
     ?? null;
-  const siteDomain = siteOrigin.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const cachedShortLinks = primaryChar
+    ? await loadCachedFeedbackShortUrls(getPool(), siteOrigin, [primaryChar.id])
+    : new Map();
+  const shortLink = primaryChar
+    ? (cachedShortLinks.get(primaryChar.id) || buildShortFeedbackUrl(siteOrigin, primaryChar.id))
+    : `${siteOrigin}/feedback`;
   const macros = (data.macros ?? []).map(m => ({
     title: String(m.title || ''),
-    body: String(m.body || '')
-      .replace(/\{\{\s*(?:guild|guild[-_]?name)\s*\}\}/gi, guildName)
-      .replace(/\{\{\s*(?:character|character[-_]?name|name)\s*\}\}/gi, primaryChar?.name || '')
-      .replace(/\{\{\s*domain\s*\}\}/gi, siteDomain)
-      .replace(/\{\{\s*(?:site|site[-_]?url)\s*\}\}/gi, siteOrigin),
+    body: renderMacroTemplate(m.body, {
+      shortLink,
+      characterName: primaryChar?.name || '',
+      guildName,
+      siteOrigin,
+    }),
   }));
 
   const frontMessage = data.frontMessage
@@ -2164,12 +2210,12 @@ export async function handleSync(request, address) {
         ? { skipRanks: true, skipRoster: true, skipBanks: true, skipFavorites: true, onlyCharacterIds: merged.characters.filter(c => c.accountId === claims.sub).map(c => c.id) }
         : { skipFavorites: true, skipBanks: !Array.isArray(value.banks) || !value.banks.length, skipRoster: !value.roster, skipRanks: !value.roster };
       await saveGuildState(db, guild.id, merged, saveOpts);
-    await saveGuildBankHistory(db, guild.id, value.guildBankHistory);
+      const newHistoryCaptures = await saveGuildBankHistory(db, guild.id, value.guildBankHistory);
       if (Array.isArray(value.banks) && value.banks.length) {
         await reconcileFulfilledRequests(db, guild.id, merged);
       }
       const { eligible: eligibleBankLog, skipped: skippedBankLog } = filterDesignatedBankLog(value.bankLog, guildState.designatedBanks);
-      const historyBankLog = guildBankHistoryToBankLog(value.guildBankHistory);
+      const historyBankLog = guildBankHistoryToBankLog(newHistoryCaptures);
       const allBankLog = [...eligibleBankLog, ...historyBankLog];
       const beforeDonorReps = allBankLog.length
         ? await captureBeforeDonorReps(db, guild.id, merged, allBankLog)
@@ -2240,12 +2286,12 @@ export async function handleSync(request, address) {
       ? { skipRanks: true, skipRoster: true, skipBanks: true, skipFavorites: true, onlyCharacterIds: merged.characters.filter(c => c.accountId === account.id).map(c => c.id) }
       : { skipFavorites: true, skipBanks: !Array.isArray(value.banks) || !value.banks.length, skipRoster: !value.roster, skipRanks: !value.roster };
     await saveGuildState(db, guild.id, merged, saveOpts);
-    await saveGuildBankHistory(db, guild.id, value.guildBankHistory);
+    const newHistoryCaptures = await saveGuildBankHistory(db, guild.id, value.guildBankHistory);
     if (Array.isArray(value.banks) && value.banks.length) {
       await reconcileFulfilledRequests(db, guild.id, merged);
     }
     const { eligible: eligibleBankLog, skipped: skippedBankLog } = filterDesignatedBankLog(value.bankLog, guildState.designatedBanks);
-    const historyBankLog = guildBankHistoryToBankLog(value.guildBankHistory);
+    const historyBankLog = guildBankHistoryToBankLog(newHistoryCaptures);
     const allBankLog = [...eligibleBankLog, ...historyBankLog];
     const beforeDonorReps = allBankLog.length
       ? await captureBeforeDonorReps(db, guild.id, merged, allBankLog)

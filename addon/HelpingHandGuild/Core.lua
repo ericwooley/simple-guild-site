@@ -1,4 +1,4 @@
-HelpingHandGuild = { version = "0.1.0" }
+HelpingHandGuild = { version = "0.1.1" }
 local G = HelpingHandGuild
 
 G.COLORS = {
@@ -9,15 +9,6 @@ G.COLORS = {
     text = { 0.92, 0.92, 0.94 },
     muted = { 0.64, 0.65, 0.70 },
     online = { 0.42, 0.88, 0.48 },
-}
-
-G.QUALITY_HEX = {
-    [0] = "ff9d9d9d",
-    [1] = "ffffffff",
-    [2] = "ff1eff00",
-    [3] = "ff0070dd",
-    [4] = "ffa335ee",
-    [5] = "ffff8000",
 }
 
 function G.Init()
@@ -46,12 +37,74 @@ function G.Data()
     return type(HelpingHandGuild_Data) == "table" and HelpingHandGuild_Data or {}
 end
 
+function G.ItemVariantKey(itemId, suffixId, enchantId)
+    return tostring(tonumber(itemId) or 0) .. ":" .. tostring(tonumber(suffixId) or 0) .. ":" .. tostring(tonumber(enchantId) or 0)
+end
+
+function G.ParseItemLink(link)
+    if type(link) ~= "string" then return nil, 0, 0 end
+    local itemStr = link:match("item:([^|]+)")
+    if not itemStr then return nil, 0, 0 end
+    local parts = {}
+    for p in (itemStr .. ":"):gmatch("([^:]*):") do parts[#parts + 1] = p end
+    local id = tonumber(parts[1])
+    if not id or id < 1 then return nil, 0, 0 end
+    local enchant = tonumber(parts[2]) or 0
+    local suffix = tonumber(parts[7]) or 0
+    return id, suffix, enchant
+end
+
+function G.BuildItemString(itemId, suffixId, enchantId)
+    local id = tonumber(itemId) or 0
+    local ench = tonumber(enchantId) or 0
+    local suf = tonumber(suffixId) or 0
+    if ench == 0 and suf == 0 then
+        return "item:" .. id
+    end
+    return "item:" .. id .. ":" .. ench .. ":0:0:0:0:" .. suf
+end
+
+function G.GetItemIcon(itemId)
+    if type(itemId) ~= "number" or itemId < 1 then return nil end
+    local fn = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+    if type(fn) ~= "function" then return nil end
+    local ok, icon = pcall(fn, itemId)
+    return ok and icon or nil
+end
+
+function G.GetItemLink(item)
+    if type(item) ~= "table" or not item.itemId then return nil end
+    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if type(fn) ~= "function" then return nil end
+    local itemStr = G.BuildItemString(item.itemId, item.suffixId, item.enchantId)
+    local ok, _, link = pcall(fn, itemStr)
+    if ok and link then return link end
+    local ok2, _, link2 = pcall(fn, item.itemId)
+    return ok2 and link2 or nil
+end
+
+function G.InsertChatLink(link)
+    if type(link) ~= "string" or link == "" then return false end
+    local fn = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+    if type(fn) ~= "function" then return false end
+    local ok, res = pcall(fn, link)
+    return ok and res or false
+end
+
 function G.RebuildIndex()
     local d = G.Data()
+    G.bankByVariant = {}
     G.bankByItemId = {}
     for _, item in ipairs(d.bank or {}) do
-        if type(item.itemId) == "number" then
-            G.bankByItemId[item.itemId] = item
+        if type(item.itemId) == "number" and item.itemId > 0 then
+            local key = G.ItemVariantKey(item.itemId, item.suffixId, item.enchantId)
+            G.bankByVariant[key] = item
+            local list = G.bankByItemId[item.itemId]
+            if not list then
+                list = {}
+                G.bankByItemId[item.itemId] = list
+            end
+            list[#list + 1] = item
         end
     end
 

@@ -76,6 +76,8 @@ type App struct {
 	lastSyncAt          string
 	lastMsg             string
 	lastErr             string
+	lastAddonPull       time.Time
+	addonPullFailed     bool
 	update              UpdateState
 }
 
@@ -525,6 +527,12 @@ func (a *App) syncInternal(onlyIfChanged bool) (BridgeStatus, error) {
 	sum := sha256.Sum256(body)
 	digest := hex.EncodeToString(sum[:])
 	if onlyIfChanged && digest == prevDigest {
+		a.mu.Lock()
+		needsPull := a.addonPullFailed || a.lastAddonPull.IsZero() || time.Since(a.lastAddonPull) >= 60*time.Second
+		a.mu.Unlock()
+		if needsPull {
+			a.refreshAddonDownloads(siteURL, sessionVal, token, filePath)
+		}
 		return a.GetBridgeStatus(), nil
 	}
 
@@ -536,9 +544,7 @@ func (a *App) syncInternal(onlyIfChanged bool) (BridgeStatus, error) {
 		a.emitStatus(status)
 		return status, err
 	}
-	// Refresh the addon's in-game guild chat recap file (best-effort; never fails the main sync).
-	_ = fetchAndWriteRecap(siteURL, sessionVal, token, filePath)
-	_ = fetchAndWriteGuildAddonData(siteURL, sessionVal, token, filePath)
+	pullErr := a.refreshAddonDownloads(siteURL, sessionVal, token, filePath)
 
 	charCount := 0
 	if list, ok := payload["characters"].([]any); ok {
@@ -553,11 +559,31 @@ func (a *App) syncInternal(onlyIfChanged bool) (BridgeStatus, error) {
 	a.lastDigest = digest
 	a.lastSyncAt = time.Now().UTC().Format(time.RFC3339)
 	a.lastMsg = fmt.Sprintf("Synced %d characters, %d banks.", charCount, bankCount)
-	a.lastErr = ""
+	if pullErr != nil {
+		a.lastErr = "Uploaded, but addon download failed (will retry): " + pullErr.Error()
+	} else {
+		a.lastErr = ""
+	}
 	status := a.statusLocked()
 	a.mu.Unlock()
 	a.emitStatus(status)
 	return status, nil
+}
+
+func (a *App) refreshAddonDownloads(siteURL, sessionVal, token, filePath string) error {
+	recapErr := fetchAndWriteRecap(siteURL, sessionVal, token, filePath)
+	guildErr := fetchAndWriteGuildAddonData(siteURL, sessionVal, token, filePath)
+	var combined error
+	if recapErr != nil {
+		combined = recapErr
+	} else if guildErr != nil {
+		combined = guildErr
+	}
+	a.mu.Lock()
+	a.lastAddonPull = time.Now()
+	a.addonPullFailed = combined != nil
+	a.mu.Unlock()
+	return combined
 }
 
 func (a *App) SyncNow() (BridgeStatus, error) {

@@ -4,11 +4,26 @@ from pathlib import Path
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-source = root / 'addon' / 'HelpingHand'
-target = root / 'public' / 'downloads' / 'HelpingHand.zip'
-target.parent.mkdir(parents=True, exist_ok=True)
-files = ['HelpingHand.toc', 'Core.lua', 'SyncData.lua', 'Collect.lua', 'GuildBank.lua', 'UI.lua', 'LICENSE', 'THIRD_PARTY.md']
-with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
-    for name in files:
-        archive.write(source / name, 'HelpingHand/' + name)
-print('Created public/downloads/HelpingHand.zip')
+downloads = root / 'public' / 'downloads'
+downloads.mkdir(parents=True, exist_ok=True)
+
+packages = [
+    (
+        root / 'addon' / 'HelpingHand',
+        downloads / 'HelpingHand.zip',
+        'HelpingHand',
+        ['HelpingHand.toc', 'Core.lua', 'SyncData.lua', 'Collect.lua', 'GuildBank.lua', 'UI.lua', 'LICENSE', 'THIRD_PARTY.md'],
+    ),
+    (
+        root / 'addon' / 'HelpingHandGuild',
+        downloads / 'HelpingHandGuild.zip',
+        'HelpingHandGuild',
+        ['HelpingHandGuild.toc', 'GuildData.lua', 'Core.lua', 'Tooltips.lua', 'Chat.lua', 'UI.lua'],
+    ),
+]
+
+for source, target, folder, files in packages:
+    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for name in files:
+            archive.write(source / name, f'{folder}/{name}')
+    print(f'Created {target.relative_to(root)}')

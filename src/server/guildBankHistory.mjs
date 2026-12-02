@@ -1,3 +1,36 @@
+function sameHistoryEntry(prevObs, prev, nextObs, next) {
+  if (!prev || !next) return false;
+  if (prev.type !== next.type) return false;
+  if (String(prev.actor || '').trim().toLowerCase() !== String(next.actor || '').trim().toLowerCase()) return false;
+  if ((Number(prev.itemId) || 0) !== (Number(next.itemId) || 0)) return false;
+  if ((Number(prev.count) || 0) !== (Number(next.count) || 0)) return false;
+  // WoW reports age in whole hours; true timestamp lies within [obs - age - 3600, obs - age + 3600].
+  const prevEst = Number(prevObs) - Number(prev.ageSeconds || 0);
+  const nextEst = Number(nextObs) - Number(next.ageSeconds || 0);
+  return Math.abs(prevEst - nextEst) <= 7200;
+}
+
+export function reconcileNewGuildBankEntries(prevObservedAt, prevEntries = [], nextObservedAt, nextEntries = []) {
+  if (!Array.isArray(nextEntries) || !nextEntries.length) return [];
+  if (!Array.isArray(prevEntries) || !prevEntries.length || !prevObservedAt) return nextEntries;
+
+  const maxOverlap = Math.min(prevEntries.length, nextEntries.length);
+  for (let overlap = maxOverlap; overlap >= 1; overlap -= 1) {
+    let matched = true;
+    const prevOffset = prevEntries.length - overlap;
+    for (let i = 0; i < overlap; i += 1) {
+      if (!sameHistoryEntry(prevObservedAt, prevEntries[prevOffset + i], nextObservedAt, nextEntries[i])) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
+      return nextEntries.slice(overlap);
+    }
+  }
+  return nextEntries;
+}
+
 export function guildBankHistoryToBankLog(captures = []) {
   if (!Array.isArray(captures) || !captures.length) return [];
   const out = [];
@@ -14,15 +47,13 @@ export function guildBankHistoryToBankLog(captures = []) {
       if (!actor || !Number.isFinite(ageSeconds) || ageSeconds < 0) continue;
       const rawTs = observedAt - Math.floor(ageSeconds);
       if (rawTs <= 0) continue;
-      // WoW's GetGuildBankTransaction reports age in whole hours; snap to nearest hour so re-syncs deduplicate cleanly.
-      const ts = Math.round(rawTs / 3600) * 3600;
       const itemId = Number.isSafeInteger(entry.itemId) && entry.itemId > 0 ? entry.itemId : null;
       const count = Number.isSafeInteger(entry.count) && entry.count > 0 ? entry.count : 1;
       const itemName = typeof entry.itemName === 'string' && entry.itemName.trim() ? entry.itemName.trim() : (itemId ? `Item #${itemId}` : null);
       out.push({
         type,
         bankName,
-        ts,
+        ts: rawTs,
         from: type === 'deposit' ? actor : null,
         to: type === 'withdraw' ? actor : null,
         itemId,
@@ -37,7 +68,22 @@ export function guildBankHistoryToBankLog(captures = []) {
 }
 
 export async function saveGuildBankHistory(db, guildId, captures = []) {
+  const newCaptures = [];
   for (const capture of captures) {
+    const prevCap = (await db.query(
+      `SELECT observed_at AS "observedAt" FROM guild_bank_history_captures WHERE guild_id=$1 AND tab_id=$2`,
+      [guildId, capture.tabId]
+    )).rows[0];
+    const prevEntries = prevCap
+      ? (await db.query(
+          `SELECT type, actor, item_id AS "itemId", item_name AS "itemName", count, age_seconds AS "ageSeconds"
+           FROM guild_bank_history_entries
+           WHERE guild_id=$1 AND tab_id=$2
+           ORDER BY position ASC`,
+          [guildId, capture.tabId]
+        )).rows
+      : [];
+
     const updated = await db.query(
       `INSERT INTO guild_bank_history_captures(guild_id,tab_id,observed_at) VALUES($1,$2,$3)
        ON CONFLICT(guild_id,tab_id) DO UPDATE SET observed_at=excluded.observed_at
@@ -45,6 +91,17 @@ export async function saveGuildBankHistory(db, guildId, captures = []) {
       [guildId, capture.tabId, capture.observedAt]
     );
     if (!updated.rowCount) continue;
+
+    const newEntries = reconcileNewGuildBankEntries(
+      prevCap ? Number(prevCap.observedAt) : 0,
+      prevEntries,
+      capture.observedAt,
+      capture.entries
+    );
+    if (newEntries.length) {
+      newCaptures.push({ tabId: capture.tabId, observedAt: capture.observedAt, entries: newEntries });
+    }
+
     await db.query('DELETE FROM guild_bank_history_entries WHERE guild_id=$1 AND tab_id=$2', [guildId, capture.tabId]);
     for (const [position, entry] of capture.entries.entries()) {
       await db.query(
@@ -56,6 +113,7 @@ export async function saveGuildBankHistory(db, guildId, captures = []) {
       );
     }
   }
+  return newCaptures;
 }
 
 export async function loadGuildBankHistory(db, guildId) {

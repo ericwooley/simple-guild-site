@@ -1,3 +1,5 @@
+import { reputationStanding } from './reputation.mjs';
+
 const SYSTEM_MAILERS = new Set([
   'alliance auction house',
   'horde auction house',
@@ -358,20 +360,58 @@ export function buildGuildLeaderboardMessages(roster, {
   formatCopper = (v) => `${Number(v || 0)}c`,
   maxLen = 250,
 } = {}) {
-  const primaries = (roster || []).filter(m => m && m.name && !m.primaryCharacter);
+  // Roll up alt scores into their primary character so no alt activity is lost and no player appears twice.
+  const byPrimary = new Map();
+  for (const m of roster || []) {
+    if (!m || !m.name) continue;
+    const key = m.primaryCharacter?.id || m.id || m.name.toLowerCase();
+    const displayName = m.primaryCharacter?.name || m.name;
+    let agg = byPrimary.get(key);
+    if (!agg) {
+      agg = {
+        name: displayName,
+        helpingPoints: 0,
+        donationPoints: 0,
+        reputationCount: 0,
+        commendationCount: 0,
+        donatedCopper: 0,
+        standingLabel: null,
+        seenPrimary: false,
+      };
+      byPrimary.set(key, agg);
+    }
+    if (!m.primaryCharacter) {
+      agg.name = m.name;
+      agg.seenPrimary = true;
+      if (m.reputation?.label) agg.standingLabel = m.reputation.label;
+    }
+    const helpPts = Number(m.helpingPoints) || 0;
+    const donPts = Number(m.donationPoints) || 0;
+    const repCnt = Number(m.reputationCount) || 0;
+    agg.helpingPoints += helpPts;
+    agg.donationPoints += donPts;
+    agg.reputationCount += repCnt > 0 ? repCnt : (helpPts + donPts);
+    agg.commendationCount += Number(m.commendationCount) || 0;
+    agg.donatedCopper += Number(m.donatedCopper) || 0;
+  }
 
-  const topRep = primaries
-    .filter(m => (Number(m.reputationCount) || 0) > 0)
+  const rolled = [...byPrimary.values()].map(a => {
+    const standing = reputationStanding(a.reputationCount);
+    return { ...a, standingLabel: standing?.label || a.standingLabel || 'Neutral' };
+  });
+
+  const topRep = rolled
+    .filter(m => m.reputationCount > 0)
     .sort((a, b) => (b.reputationCount - a.reputationCount) || a.name.localeCompare(b.name))
     .slice(0, 5);
 
-  const topHelpers = primaries
-    .filter(m => (Number(m.commendationCount) || 0) > 0 || (Number(m.helpingPoints) || 0) > 0)
+  const topHelpers = rolled
+    .filter(m => m.commendationCount > 0 || m.helpingPoints > 0)
     .sort((a, b) => (b.helpingPoints - a.helpingPoints) || (b.commendationCount - a.commendationCount) || a.name.localeCompare(b.name))
     .slice(0, 5);
 
-  const topDonors = primaries
-    .filter(m => (Number(m.donatedCopper) || 0) > 0)
+  const topDonors = rolled
+    .filter(m => m.donatedCopper > 0)
     .sort((a, b) => (b.donatedCopper - a.donatedCopper) || a.name.localeCompare(b.name))
     .slice(0, 5);
 
@@ -379,24 +419,33 @@ export function buildGuildLeaderboardMessages(roster, {
     return packGuildChatMessages([`[Guild Leaderboard] No reputation, thank-yous, or bank donations recorded yet.`], { maxLen });
   }
 
+  const safeLimit = Math.min(255, Math.max(80, Number(maxLen) || 250)) - 11;
   const segments = [];
+  const pushCategory = (heading, items) => {
+    if (!items.length) return;
+    let cur = `${heading}: ${items[0]}`;
+    for (let i = 1; i < items.length; i += 1) {
+      const next = `${cur}, ${items[i]}`;
+      if (next.length <= safeLimit) {
+        cur = next;
+      } else {
+        segments.push(cur);
+        cur = `${heading} (cont): ${items[i]}`;
+      }
+    }
+    segments.push(cur);
+  };
+
   if (topRep.length) {
-    const items = topRep.map((m, i) => {
-      const standing = m.reputation?.label ? `${m.reputation.label}, ` : '';
-      return `#${i + 1} ${m.name} (${standing}${m.reputationCount} pts)`;
-    });
-    segments.push(`[Guild Leaderboard] Top Reputation: ${items.join(', ')}`);
+    pushCategory('[Guild Leaderboard] Top Reputation', topRep.map((m, i) => `#${i + 1} ${m.name} (${m.standingLabel}, ${m.reputationCount} pts)`));
   }
   if (topHelpers.length) {
-    const items = topHelpers.map((m, i) => {
-      const cnt = Number(m.commendationCount) || 0;
-      return `#${i + 1} ${m.name} (${cnt} ${cnt === 1 ? 'thank' : 'thanks'})`;
-    });
-    segments.push(`${segments.length ? '' : '[Guild Leaderboard] '}Top Helpers: ${items.join(', ')}`);
+    const hPrefix = segments.length ? 'Top Helpers' : '[Guild Leaderboard] Top Helpers';
+    pushCategory(hPrefix, topHelpers.map((m, i) => `#${i + 1} ${m.name} (${m.commendationCount} ${m.commendationCount === 1 ? 'thank' : 'thanks'})`));
   }
   if (topDonors.length) {
-    const items = topDonors.map((m, i) => `#${i + 1} ${m.name} (${formatCopper(m.donatedCopper)})`);
-    segments.push(`${segments.length ? '' : '[Guild Leaderboard] '}Top Donors: ${items.join(', ')}`);
+    const dPrefix = segments.length ? 'Top Donors' : '[Guild Leaderboard] Top Donors';
+    pushCategory(dPrefix, topDonors.map((m, i) => `#${i + 1} ${m.name} (${formatCopper(m.donatedCopper)})`));
   }
 
   return packGuildChatMessages(segments, { maxLen });

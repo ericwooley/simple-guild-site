@@ -1,19 +1,41 @@
 local G = HelpingHandGuild
 
-local function parseItemId(link)
-    if type(link) ~= "string" then return nil end
-    local id = link:match("item:(%d+)")
-    return id and tonumber(id) or nil
+local function findBankMatch(itemId, suffixId, enchantId)
+    if not itemId or not G.bankByVariant then return nil, 0 end
+    local exact = G.bankByVariant[G.ItemVariantKey(itemId, suffixId, enchantId)]
+    if exact then
+        return exact, exact.count or 0
+    end
+    -- Also match same item + suffix ignoring enchant if enchant differs
+    if enchantId ~= 0 then
+        local noEnch = G.bankByVariant[G.ItemVariantKey(itemId, suffixId, 0)]
+        if noEnch then return noEnch, noEnch.count or 0 end
+    end
+    -- Only sum variants if the hovered item itself is a base item with suffix == 0
+    if suffixId == 0 and G.bankByItemId and G.bankByItemId[itemId] then
+        local list = G.bankByItemId[itemId]
+        if #list == 1 and (tonumber(list[1].suffixId) or 0) == 0 then
+            return list[1], list[1].count or 0
+        end
+        local total = 0
+        for _, it in ipairs(list) do
+            total = total + (tonumber(it.count) or 0)
+        end
+        if total > 0 then
+            return { count = total, loc = #list > 1 and (#list .. " variants") or (list[1].loc or "") }, total
+        end
+    end
+    return nil, 0
 end
 
 local function onItemTooltip(tooltip)
     if not (HelpingHandGuildDB and HelpingHandGuildDB.showTooltips) then return end
     if not tooltip or not tooltip.GetItem then return end
     local name, link = tooltip:GetItem()
-    local itemId = parseItemId(link)
+    local itemId, suffixId, enchantId = G.ParseItemLink(link)
     if not itemId and not name then return end
 
-    local bankItem = itemId and G.bankByItemId and G.bankByItemId[itemId] or nil
+    local bankItem = findBankMatch(itemId, suffixId, enchantId)
     local crafters = (itemId and G.craftersByItemId and G.craftersByItemId[itemId])
         or (name and G.craftersByName and G.craftersByName[name:lower()])
         or nil
