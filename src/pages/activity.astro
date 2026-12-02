@@ -10,7 +10,7 @@ import { getPortalData } from '../server/service.mjs';
 import { buildGuildChatHighlights } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 
-const { account, guild, characters, roster, activityFeed, isGuildMaster, recapSettings } = await getPortalData(Astro.request);
+const { account, guild, characters, roster, bank, bankAnalytics, activityFeed, isGuildMaster, recapSettings } = await getPortalData(Astro.request);
 const q = Astro.url.searchParams.get('q')?.trim() || '';
 const query = q.toLowerCase();
 const filterKind = Astro.url.searchParams.get('type') || 'all';
@@ -87,7 +87,7 @@ const page = Number.isSafeInteger(rawPage) && rawPage >= 1 ? Math.min(rawPage, t
 const pageEntries = entries.slice((page - 1) * pageSize, page * pageSize);
 const highlightsPeriodLabel = range === 'today' ? 'Today' : range === '7d' ? 'Last 7 days' : range === '30d' ? 'Last 30 days' : range === 'month' ? 'This month' : (fromDate || toDate ? `${fromDate || 'Start'} to ${toDate || 'Now'}` : 'Filtered view');
 const activityHighlightMessages = isGuildMaster
-  ? buildGuildChatHighlights(entries, { guildName: guild?.name || 'Band of the Helping Hand', days: 0, label: highlightsPeriodLabel, formatCopper, prefixMessage: recapSettings?.prefix || '', postfixMessage: recapSettings?.postfix || '' })
+  ? buildGuildChatHighlights(entries, { guildName: guild?.name || 'Band of the Helping Hand', days: 0, label: highlightsPeriodLabel, formatCopper, prefixMessage: recapSettings?.prefix || '', postfixMessage: recapSettings?.postfix || '', bank, bankAnalytics })
   : [];
 const activityHighlightsText = activityHighlightMessages[0] || '';
 

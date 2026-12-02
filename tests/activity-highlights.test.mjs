@@ -111,3 +111,39 @@ test('buildGuildChatHighlights attaches prefix and postfix messages within WoW c
     assert.ok(msg.length <= 255);
   }
 });
+
+test('buildGuildChatHighlights includes bank gold status and equipment in bank 7d+', () => {
+  const now = Date.parse('2026-12-02T18:00:00Z');
+  const tenDaysAgo = new Date(now - 10 * 86400 * 1000).toISOString();
+  const twoDaysAgo = new Date(now - 2 * 86400 * 1000).toISOString();
+  const messages = buildGuildChatHighlights([], {
+    days: 7,
+    nowMs: now,
+    formatCopper: (c) => `${Math.floor(c / 10000)}g`,
+    bankAnalytics: {
+      summary: {
+        hasCashData: true,
+        cashCopper: 420000,
+        itemValueCopper: 1250000,
+        uniqueItems: 18,
+      },
+    },
+    bank: [
+      { name: 'Green Iron Hauberk', itemClass: 'Armor', requiredLevel: 24, inBankSince: tenDaysAgo },
+      { name: 'Wicked Dagger', itemClass: 'Weapon', requiredLevel: 19, inBankSince: tenDaysAgo },
+      { name: 'Fresh Sword', itemClass: 'Weapon', requiredLevel: 15, inBankSince: twoDaysAgo },
+      { name: 'Wool Cloth', itemClass: 'Trade Goods', requiredLevel: 0, inBankSince: tenDaysAgo },
+    ],
+  });
+  const combined = messages.join(' ');
+  assert.ok(combined.includes('Guild bank: 42g gold, 125g in items, 18 unique'));
+  assert.ok(combined.includes('Gear 7d+ in bank (2):'));
+  assert.ok(combined.includes('Green Iron Hauberk (Lv24, 10d)'));
+  assert.ok(combined.includes('Wicked Dagger (Lv19, 10d)'));
+  assert.ok(!combined.includes('Fresh Sword'), 'Should exclude gear under 7 days');
+  assert.ok(!combined.includes('Wool Cloth'), 'Should exclude non-equipment items');
+  for (const msg of messages) {
+    assert.ok(!msg.includes('|'));
+    assert.ok(msg.length <= 255);
+  }
+});

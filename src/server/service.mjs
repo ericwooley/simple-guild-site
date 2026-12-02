@@ -1051,16 +1051,18 @@ export async function getGuildRecapData(request) {
   const guildName = data.guild.name || 'Band of the Helping Hand';
   const prefixMessage = data.recapSettings?.prefix || '';
   const postfixMessage = data.recapSettings?.postfix || '';
+  const bank = data.bank ?? [];
+  const bankAnalytics = data.bankAnalytics ?? null;
   const stripSlashG = (lines) => (lines || []).map(l => String(l || '').replace(/^\/g\s+/i, '').trim()).filter(Boolean);
   return {
     ok: true,
     updatedAt: Math.floor(Date.now() / 1000),
     guildName,
     recaps: {
-      '1': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 1, formatCopper, prefixMessage, postfixMessage })),
-      '7': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 7, formatCopper, prefixMessage, postfixMessage })),
-      '30': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 30, formatCopper, prefixMessage, postfixMessage })),
-      '0': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 0, formatCopper, prefixMessage, postfixMessage })),
+      '1': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 1, formatCopper, prefixMessage, postfixMessage, bank, bankAnalytics })),
+      '7': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 7, formatCopper, prefixMessage, postfixMessage, bank, bankAnalytics })),
+      '30': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 30, formatCopper, prefixMessage, postfixMessage, bank, bankAnalytics })),
+      '0': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 0, formatCopper, prefixMessage, postfixMessage, bank, bankAnalytics })),
     },
   };
 }

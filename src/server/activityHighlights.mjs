@@ -201,6 +201,52 @@ function packGuildChatMessages(segments, { prefix = '/g ', maxLen = 250 } = {}) 
   });
 }
 
+const EQUIPMENT_CLASSES = new Set(['armor', 'weapon']);
+
+function buildBankHighlightSegments({ bank = [], bankAnalytics = null, nowMs = Date.now(), formatCopper = (v) => `${Number(v || 0)}c` } = {}) {
+  const out = [];
+  const summary = bankAnalytics?.summary;
+  if (summary && (summary.hasCashData || summary.itemValueCopper > 0 || summary.uniqueItems > 0)) {
+    const parts = [];
+    if (summary.hasCashData) parts.push(`${formatCopper(summary.cashCopper)} gold`);
+    if (summary.itemValueCopper > 0) parts.push(`${formatCopper(summary.itemValueCopper)} in items`);
+    if (summary.uniqueItems > 0) parts.push(`${summary.uniqueItems} unique`);
+    if (parts.length) {
+      out.push(`Guild bank: ${parts.join(', ')}`);
+    }
+  }
+
+  const weekMs = 7 * 86400 * 1000;
+  const agingGear = (bank || [])
+    .filter(item => {
+      if (!item || !item.name) return false;
+      const cls = String(item.itemClass || '').trim().toLowerCase();
+      if (!EQUIPMENT_CLASSES.has(cls)) return false;
+      const sinceMs = Date.parse(item.inBankSince || '');
+      return !Number.isNaN(sinceMs) && (nowMs - sinceMs) >= weekMs;
+    })
+    .map(item => {
+      const sinceMs = Date.parse(item.inBankSince);
+      const ageDays = Math.floor((nowMs - sinceMs) / (86400 * 1000));
+      return {
+        name: String(item.name).trim(),
+        requiredLevel: Number(item.requiredLevel) > 0 ? Number(item.requiredLevel) : null,
+        ageDays,
+      };
+    })
+    .sort((a, b) => b.ageDays - a.ageDays || a.name.localeCompare(b.name));
+
+  if (agingGear.length > 0) {
+    const shown = agingGear.slice(0, 6).map(g => {
+      const meta = [g.requiredLevel ? `Lv${g.requiredLevel}` : null, `${g.ageDays}d`].filter(Boolean).join(', ');
+      return `${g.name} (${meta})`;
+    });
+    const extra = agingGear.length > shown.length ? ` (+${agingGear.length - shown.length} more)` : '';
+    out.push(`Gear 7d+ in bank (${agingGear.length}): ${shown.join(', ')}${extra}`);
+  }
+  return out;
+}
+
 export function buildGuildChatHighlights(activityFeed, {
   guildName = 'Band of the Helping Hand',
   days = 7,
@@ -210,11 +256,14 @@ export function buildGuildChatHighlights(activityFeed, {
   maxLen = 250,
   prefixMessage = '',
   postfixMessage = '',
+  bank = [],
+  bankAnalytics = null,
 } = {}) {
   const cutoffMs = days > 0 ? nowMs - days * 86400 * 1000 : 0;
   const shortPeriod = label || (days === 1 ? '24h' : days > 0 ? `${days}d` : 'All-time');
   const cleanPrefix = String(prefixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
   const cleanPostfix = String(postfixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+  const bankSegments = buildBankHighlightSegments({ bank, bankAnalytics, nowMs, formatCopper });
 
   const filtered = (activityFeed || []).filter(entry => {
     if (!entry) return false;
@@ -237,6 +286,7 @@ export function buildGuildChatHighlights(activityFeed, {
     const emptySegments = [];
     if (cleanPrefix) emptySegments.push(cleanPrefix);
     emptySegments.push(`[${shortPeriod} Recap] No thank-you notes or bank donations recorded yet.`);
+    emptySegments.push(...bankSegments);
     if (cleanPostfix) emptySegments.push(cleanPostfix);
     return packGuildChatMessages(emptySegments, { maxLen });
   }
@@ -297,6 +347,7 @@ export function buildGuildChatHighlights(activityFeed, {
     const snippet = cleanMsg.length > 90 ? `${cleanMsg.slice(0, 87)}...` : cleanMsg;
     segments.push(`${c.authorName} -> ${recStr}: "${snippet}"`);
   }
+  segments.push(...bankSegments);
   if (cleanPostfix) segments.push(cleanPostfix);
 
   return packGuildChatMessages(segments, { maxLen });
