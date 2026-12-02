@@ -10,10 +10,10 @@ import Pagination from '../components/Pagination.astro';
 import { getPortalData } from '../server/service.mjs';
 import { stripHtmlText } from '../server/sanitizeHtml.mjs';
 import { rankQualityClass } from '../server/rarity.mjs';
-import { buildGuildChatHighlights } from '../server/activityHighlights.mjs';
+import { buildGuildChatHighlights, buildGuildLeaderboardMessages } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 import { DEFAULT_REVIEW_MACRO_TEMPLATE, DEFAULT_REVIEW_MACRO_TITLE } from '../server/feedbackLinks.mjs';
-const {account, guild, characters, bank, bankAnalytics, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage, recapSettings} = await getPortalData(Astro.request);
+const {account, guild, characters, roster, bank, bankAnalytics, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage, recapSettings} = await getPortalData(Astro.request);
 const hasCustomReviewMacro = macros.length > 0;
 const siteOrigin = (process.env.APP_ORIGIN || Astro.url.origin).replace(/\/+$/, '');
 const guildDisplayName = guild?.name || 'Band of the Helping Hand';
@@ -24,6 +24,7 @@ const highlightPresets = isGuildMaster ? [
   { key: '7', label: 'Last 7 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 7, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
   { key: '30', label: 'Last 30 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 30, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
   { key: '0', label: 'All time', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 0, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
+  { key: 'leaderboard', label: 'Leaderboard', messages: buildGuildLeaderboardMessages(roster, { guildName: guildDisplayName, formatCopper }) },
 ] : [];
 const defaultHighlight = highlightPresets.find(p => p.key === '7') ?? highlightPresets[0] ?? null;
 const bankNamesText = designatedBanks.map(b => b.name).join('\n');

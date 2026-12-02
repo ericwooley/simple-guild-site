@@ -352,3 +352,52 @@ export function buildGuildChatHighlights(activityFeed, {
 
   return packGuildChatMessages(segments, { maxLen });
 }
+
+export function buildGuildLeaderboardMessages(roster, {
+  guildName = 'Band of the Helping Hand',
+  formatCopper = (v) => `${Number(v || 0)}c`,
+  maxLen = 250,
+} = {}) {
+  const primaries = (roster || []).filter(m => m && m.name && !m.primaryCharacter);
+
+  const topRep = primaries
+    .filter(m => (Number(m.reputationCount) || 0) > 0)
+    .sort((a, b) => (b.reputationCount - a.reputationCount) || a.name.localeCompare(b.name))
+    .slice(0, 5);
+
+  const topHelpers = primaries
+    .filter(m => (Number(m.commendationCount) || 0) > 0 || (Number(m.helpingPoints) || 0) > 0)
+    .sort((a, b) => (b.helpingPoints - a.helpingPoints) || (b.commendationCount - a.commendationCount) || a.name.localeCompare(b.name))
+    .slice(0, 5);
+
+  const topDonors = primaries
+    .filter(m => (Number(m.donatedCopper) || 0) > 0)
+    .sort((a, b) => (b.donatedCopper - a.donatedCopper) || a.name.localeCompare(b.name))
+    .slice(0, 5);
+
+  if (!topRep.length && !topHelpers.length && !topDonors.length) {
+    return packGuildChatMessages([`[Guild Leaderboard] No reputation, thank-yous, or bank donations recorded yet.`], { maxLen });
+  }
+
+  const segments = [];
+  if (topRep.length) {
+    const items = topRep.map((m, i) => {
+      const standing = m.reputation?.label ? `${m.reputation.label}, ` : '';
+      return `#${i + 1} ${m.name} (${standing}${m.reputationCount} pts)`;
+    });
+    segments.push(`[Guild Leaderboard] Top Reputation: ${items.join(', ')}`);
+  }
+  if (topHelpers.length) {
+    const items = topHelpers.map((m, i) => {
+      const cnt = Number(m.commendationCount) || 0;
+      return `#${i + 1} ${m.name} (${cnt} ${cnt === 1 ? 'thank' : 'thanks'})`;
+    });
+    segments.push(`${segments.length ? '' : '[Guild Leaderboard] '}Top Helpers: ${items.join(', ')}`);
+  }
+  if (topDonors.length) {
+    const items = topDonors.map((m, i) => `#${i + 1} ${m.name} (${formatCopper(m.donatedCopper)})`);
+    segments.push(`${segments.length ? '' : '[Guild Leaderboard] '}Top Donors: ${items.join(', ')}`);
+  }
+
+  return packGuildChatMessages(segments, { maxLen });
+}

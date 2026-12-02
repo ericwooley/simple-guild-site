@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildActivityHighlights, buildGuildChatHighlights, sanitizeProfilePlug, tokenizePlugText } from '../src/server/activityHighlights.mjs';
+import { buildActivityHighlights, buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug, tokenizePlugText } from '../src/server/activityHighlights.mjs';
 
 test('sanitizeProfilePlug normalizes whitespace and enforces 160-char cap', () => {
   assert.equal(sanitizeProfilePlug('  Free bags!\n\tWhisper me  '), 'Free bags! Whisper me');
@@ -142,6 +142,25 @@ test('buildGuildChatHighlights includes bank gold status and equipment in bank 7
   assert.ok(combined.includes('Wicked Dagger (Lv19, 10d)'));
   assert.ok(!combined.includes('Fresh Sword'), 'Should exclude gear under 7 days');
   assert.ok(!combined.includes('Wool Cloth'), 'Should exclude non-equipment items');
+  for (const msg of messages) {
+    assert.ok(!msg.includes('|'));
+    assert.ok(msg.length <= 255);
+  }
+});
+
+test('buildGuildLeaderboardMessages ranks primaries by reputation, helpers, and donors within WoW limits', () => {
+  const roster = [
+    { name: 'Omaron', primaryCharacter: null, reputationCount: 285, reputation: { label: 'Honored' }, commendationCount: 1, helpingPoints: 15, donatedCopper: 1350000 },
+    { name: 'Linda', primaryCharacter: { id: '1', name: 'Omaron' }, reputationCount: 285, reputation: { label: 'Honored' }, commendationCount: 0, helpingPoints: 0, donatedCopper: 1350000 },
+    { name: 'Eowyn', primaryCharacter: null, reputationCount: 120, reputation: { label: 'Friendly' }, commendationCount: 3, helpingPoints: 45, donatedCopper: 22000 },
+    { name: 'Mortull', primaryCharacter: null, reputationCount: 95, reputation: { label: 'Friendly' }, commendationCount: 0, helpingPoints: 0, donatedCopper: 118000 },
+  ];
+  const messages = buildGuildLeaderboardMessages(roster, { formatCopper: (c) => `${Math.floor(c / 10000)}g` });
+  const combined = messages.join(' ');
+  assert.ok(combined.includes('[Guild Leaderboard] Top Reputation: #1 Omaron (Honored, 285 pts), #2 Eowyn (Friendly, 120 pts), #3 Mortull (Friendly, 95 pts)'));
+  assert.ok(combined.includes('Top Helpers: #1 Eowyn (3 thanks), #2 Omaron (1 thank)'));
+  assert.ok(combined.includes('Top Donors: #1 Omaron (135g), #2 Mortull (11g), #3 Eowyn (2g)'));
+  assert.ok(!combined.includes('Linda'), 'Should exclude linked alts from leaderboard');
   for (const msg of messages) {
     assert.ok(!msg.includes('|'));
     assert.ok(msg.length <= 255);

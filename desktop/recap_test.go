@@ -22,8 +22,9 @@ func TestFormatRecapLua(t *testing.T) {
 		OK:        true,
 		UpdatedAt: 1795919084,
 		Recaps: map[string][]string{
-			"7": {`(1/2) [7d Recap] "Great job" \o/`},
-			"0": {`[All-time Recap] 10 thank-yous!`},
+			"7":           {`(1/2) [7d Recap] "Great job" \o/`},
+			"0":           {`[All-time Recap] 10 thank-yous!`},
+			"leaderboard": {`[Guild Leaderboard] Top Reputation: #1 Omaron Skyflame (Honored, 285 pts)`},
 		},
 	})
 	if !strings.Contains(lua, "HelpingHand_SyncedRecap = {") {
@@ -34,5 +35,8 @@ func TestFormatRecapLua(t *testing.T) {
 	}
 	if !strings.Contains(lua, `["0"] = {`) || !strings.Contains(lua, `"[All-time Recap] 10 thank-yous!"`) {
 		t.Fatalf("expected all-time recap entry: %s", lua)
+	}
+	if !strings.Contains(lua, `["leaderboard"] = {`) || !strings.Contains(lua, `"[Guild Leaderboard] Top Reputation: #1 Omaron Skyflame (Honored, 285 pts)"`) {
+		t.Fatalf("expected leaderboard entry: %s", lua)
 	}
 }

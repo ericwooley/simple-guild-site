@@ -49,6 +49,8 @@ local function normalizeRecapKey(period)
         return "30"
     elseif p == "0" or p == "all" or p == "alltime" or p == "all-time" then
         return "0"
+    elseif p == "leaderboard" or p == "lb" or p == "ranks" or p == "top" then
+        return "leaderboard"
     end
     return "7"
 end
@@ -57,6 +59,7 @@ local function recapLabel(key)
     if key == "1" then return "24h" end
     if key == "30" then return "30d" end
     if key == "0" then return "All-time" end
+    if key == "leaderboard" then return "Leaderboard" end
     return "7d"
 end
 
@@ -173,11 +176,19 @@ local function tab(name)
             px = px + p.width + 6
         end
 
-        button(content, "Capture guild data", 0, -184, function() capture(true) end, 168)
-        postBtn = button(content, "Post 7d Recap", 178, -184, function() H.PostRecap(selectedRecapKey, false) end, 178)
-        button(content, "Preview Recap", 366, -184, function() H.PostRecap(selectedRecapKey, true) end, 146)
+        button(content, "Capture guild data", 0, -172, function() capture(true) end, 168)
+        postBtn = button(content, "Post 7d Recap", 178, -172, function() H.PostRecap(selectedRecapKey, false) end, 178)
+        button(content, "Preview Recap", 366, -172, function() H.PostRecap(selectedRecapKey, true) end, 146)
+
+        local lbLines = type(HelpingHand_SyncedRecap) == "table" and type(HelpingHand_SyncedRecap["leaderboard"]) == "table" and HelpingHand_SyncedRecap["leaderboard"] or nil
+        local lbCount = lbLines and #lbLines or 0
+        local lbText = lbCount > 0 and ("Leaderboard ready (" .. lbCount .. " part" .. (lbCount == 1 and "" or "s") .. "). Or /hh leaderboard") or "No leaderboard synced yet. Sync in desktop app, then /reload."
+        label(content, lbText, 0, -214)
+        button(content, "Post Leaderboard", 0, -238, function() H.PostRecap("leaderboard", false) end, 178)
+        button(content, "Preview Leaderboard", 188, -238, function() H.PostRecap("leaderboard", true) end, 178)
+
         refreshRecapControls()
-        status:SetText("Use /hh recap [24h|7d|30d|all] [preview] anytime. Drag HH icon to move.")
+        status:SetText("Use /hh recap [24h|7d|30d|all] or /hh leaderboard [preview].")
     end
 end
 
@@ -270,6 +281,11 @@ function H.Toggle(msg)
         cmd, arg = msg:match("^%s*(%S+)%s*(.*)$")
     end
     if cmd then cmd = cmd:lower() end
+    if cmd == "leaderboard" or cmd == "lb" then
+        local previewOnly = type(arg) == "string" and (arg:lower():find("preview", 1, true) ~= nil or arg:lower():find("test", 1, true) ~= nil)
+        H.PostRecap("leaderboard", previewOnly)
+        return
+    end
     if cmd == "recap" then
         local previewOnly = false
         local periodArg = nil
@@ -297,7 +313,7 @@ function H.Toggle(msg)
     end
     if window then window:SetShown(not window:IsShown()) return end
     window = CreateFrame("Frame", "HelpingHandWindow", UIParent, "BackdropTemplate")
-    window:SetSize(580, 420)
+    window:SetSize(580, 468)
     window:SetPoint("CENTER")
     window:SetMovable(true)
     window:EnableMouse(true)
@@ -314,8 +330,8 @@ function H.Toggle(msg)
     end
     content = CreateFrame("Frame", nil, window)
     content:SetPoint("TOPLEFT", 24, -112)
-    content:SetSize(532, 232)
-    status = label(window, "", 24, -352, 532)
+    content:SetSize(532, 280)
+    status = label(window, "", 24, -400, 532)
     tab("Guild")
 end
 
