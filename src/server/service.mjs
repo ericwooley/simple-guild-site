@@ -1067,6 +1067,92 @@ export async function getGuildRecapData(request) {
     },
   };
 }
+export async function getGuildAddonData(request) {
+  const data = await getPortalData(request);
+  need(data.account, 'Sign in before fetching guild addon data.', 401);
+  need(data.guild, 'Verify your guild membership before fetching guild addon data.', 403);
+  const guildName = data.guild.name || 'Band of the Helping Hand';
+  const siteOrigin = (process.env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, '');
+  const nowMs = Date.now();
+  const qualityIndex = { Poor: 0, Common: 1, Uncommon: 2, Rare: 3, Epic: 4, Legendary: 5 };
+
+  const bank = (data.bank ?? []).map(item => {
+    const sinceMs = item.inBankSince ? Date.parse(item.inBankSince) : NaN;
+    const ageDays = Number.isNaN(sinceMs) ? null : Math.max(0, Math.floor((nowMs - sinceMs) / 86400000));
+    const loc = (item.banks ?? []).map(b => b.sourceLabel || b.name).filter(Boolean).slice(0, 2).join(', ');
+    return {
+      itemId: Number(item.itemId) || 0,
+      name: String(item.name || ''),
+      count: Number(item.count) || 1,
+      q: qualityIndex[item.qualityName] ?? 1,
+      cls: item.itemClass || '',
+      loc,
+      donor: item.donatedBy || '',
+      ageDays,
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+
+  const recipeMap = new Map();
+  for (const prof of data.professions ?? []) {
+    for (const r of prof.recipes ?? []) {
+      const key = `${prof.name}:${r.id}`;
+      let entry = recipeMap.get(key);
+      if (!entry) {
+        entry = { id: Number(r.id) || 0, itemId: Number(r.itemId) || 0, name: String(r.name || ''), prof: String(prof.name || ''), crafters: [] };
+        recipeMap.set(key, entry);
+      }
+      entry.crafters.push({ name: String(prof.characterName || ''), rank: Number(prof.rank) || 0 });
+    }
+  }
+  const recipes = [...recipeMap.values()]
+    .map(r => ({ ...r, crafters: r.crafters.sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name)) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const members = (data.roster ?? []).map(m => ({
+    name: String(m.name || ''),
+    rank: m.guildRank || '',
+    level: Number(m.level) || 0,
+    standing: m.reputation?.label || 'Neutral',
+    rep: Number(m.reputationCount) || 0,
+    main: m.primaryCharacter?.name || '',
+    titles: Array.isArray(m.titles) ? m.titles : [],
+    plug: m.profilePlug || '',
+  })).sort((a, b) => b.rep - a.rep || a.name.localeCompare(b.name));
+
+  const primaryChar = (data.account.guildCharacters ?? []).find(gc => gc.id === data.account.primaryCharacterId)
+    ?? (data.characters ?? []).find(c => c.isMain && c.verified)
+    ?? null;
+  const siteDomain = siteOrigin.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const macros = (data.macros ?? []).map(m => ({
+    title: String(m.title || ''),
+    body: String(m.body || '')
+      .replace(/\{\{\s*(?:guild|guild[-_]?name)\s*\}\}/gi, guildName)
+      .replace(/\{\{\s*(?:character|character[-_]?name|name)\s*\}\}/gi, primaryChar?.name || '')
+      .replace(/\{\{\s*domain\s*\}\}/gi, siteDomain)
+      .replace(/\{\{\s*(?:site|site[-_]?url)\s*\}\}/gi, siteOrigin),
+  }));
+
+  const frontMessage = data.frontMessage
+    ? { title: String(data.frontMessage.title || 'Guild announcement'), text: stripHtmlText(data.frontMessage.html || '') }
+    : null;
+  const news = (data.news ?? []).slice(0, 5).map(n => ({
+    title: String(n.title || ''),
+    author: String(n.authorName || ''),
+    text: stripHtmlText(n.html || ''),
+  }));
+
+  return {
+    ok: true,
+    updatedAt: Math.floor(nowMs / 1000),
+    guildName,
+    bank,
+    recipes,
+    members,
+    frontMessage,
+    news,
+    macros,
+  };
+}
 export async function handleAction(request, address) {
   requireOrigin(request);
   const body = await readJson(request,65536);
