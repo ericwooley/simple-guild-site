@@ -208,9 +208,13 @@ export function buildGuildChatHighlights(activityFeed, {
   nowMs = Date.now(),
   formatCopper = (v) => `${Number(v || 0)}c`,
   maxLen = 250,
+  prefixMessage = '',
+  postfixMessage = '',
 } = {}) {
   const cutoffMs = days > 0 ? nowMs - days * 86400 * 1000 : 0;
   const shortPeriod = label || (days === 1 ? '24h' : days > 0 ? `${days}d` : 'All-time');
+  const cleanPrefix = String(prefixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+  const cleanPostfix = String(postfixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
 
   const filtered = (activityFeed || []).filter(entry => {
     if (!entry) return false;
@@ -230,10 +234,11 @@ export function buildGuildChatHighlights(activityFeed, {
   const donations = filtered.filter(e => e.kind === 'donation');
 
   if (!commendations.length && !donations.length) {
-    return packGuildChatMessages(
-      [`[${shortPeriod} Recap] No thank-you notes or bank donations recorded yet.`],
-      { maxLen }
-    );
+    const emptySegments = [];
+    if (cleanPrefix) emptySegments.push(cleanPrefix);
+    emptySegments.push(`[${shortPeriod} Recap] No thank-you notes or bank donations recorded yet.`);
+    if (cleanPostfix) emptySegments.push(cleanPostfix);
+    return packGuildChatMessages(emptySegments, { maxLen });
   }
 
   const helperCounts = new Map();
@@ -266,6 +271,7 @@ export function buildGuildChatHighlights(activityFeed, {
     .slice(0, 5);
 
   const segments = [];
+  if (cleanPrefix) segments.push(cleanPrefix);
   const summaryParts = [];
   if (commendations.length) summaryParts.push(`${commendations.length} ${commendations.length === 1 ? 'thank-you' : 'thank-yous'}`);
   if (donations.length) {
@@ -291,6 +297,7 @@ export function buildGuildChatHighlights(activityFeed, {
     const snippet = cleanMsg.length > 90 ? `${cleanMsg.slice(0, 87)}...` : cleanMsg;
     segments.push(`${c.authorName} -> ${recStr}: "${snippet}"`);
   }
+  if (cleanPostfix) segments.push(cleanPostfix);
 
   return packGuildChatMessages(segments, { maxLen });
 }

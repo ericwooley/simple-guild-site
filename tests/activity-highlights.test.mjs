@@ -85,3 +85,29 @@ test('buildGuildChatHighlights splits long recaps into <=255-char single-line /g
     assert.ok(msg.length <= 255, `Chunk exceeded 255 chars: ${msg.length}`);
   }
 });
+
+test('buildGuildChatHighlights attaches prefix and postfix messages within WoW chat limits', () => {
+  const now = Date.parse('2026-11-28T20:00:00Z');
+  const feed = [{
+    kind: 'commendation',
+    authorName: 'Traveler1',
+    recipients: [{ characterName: 'Helper1' }],
+    message: 'Thanks for the bags!',
+    createdAt: new Date(now - 3600 * 1000).toISOString(),
+  }];
+  const messages = buildGuildChatHighlights(feed, {
+    days: 7,
+    nowMs: now,
+    prefixMessage: 'Greetings guild!',
+    postfixMessage: 'Visit bandofthehelpinghand.com to thank guildmates!',
+  });
+  const combined = messages.join(' ');
+  assert.ok(combined.includes('Greetings guild!'));
+  assert.ok(combined.includes('Visit bandofthehelpinghand.com to thank guildmates!'));
+  assert.ok(combined.indexOf('Greetings guild!') < combined.indexOf('[7d Recap]'));
+  assert.ok(combined.indexOf('Visit bandofthehelpinghand.com') > combined.indexOf('Thanks for the bags!'));
+  for (const msg of messages) {
+    assert.ok(!msg.includes('|'));
+    assert.ok(msg.length <= 255);
+  }
+});

@@ -26,7 +26,7 @@ import { getOrCreateFeedbackShortUrl } from './feedbackLinks.mjs';
 import { rollupDonationTransactions } from './activityRollup.mjs';
 import { buildGuildChatHighlights, sanitizeProfilePlug } from './activityHighlights.mjs';
 import { buildBankAnalytics } from './bankAnalytics.mjs';
-const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,news:[],macros:[],designatedBanks:[]});
+const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,recapSettings:{prefix:'',postfix:''},news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
 const NO_PERMISSIONS = {approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false};
 function resolveRanks(state) {
@@ -404,7 +404,7 @@ export async function getPortalData(request) {
   )).rows[0]?.count ?? 0;
   output.account = {id:identity.id,battleTag:identity.battleTag,role:activeGuildId ? (identity.role ?? null) : null,testAccount:identity.testAccount,charactersSyncedAt:identity.charactersSyncedAt instanceof Date ? identity.charactersSyncedAt.toISOString() : (identity.charactersSyncedAt ?? null),charactersSyncError:identity.charactersSyncError ?? null,email:identity.email ?? null,emailVerified:Boolean(identity.emailVerified),emailOptedOut:Boolean(identity.emailOptedOut),profilePlug:identity.profilePlug ?? null,notifications:notifRows,unreadNotificationCount};
   if (!activeGuildId) { output.characters = accountCharactersRaw.map(c => safeCharacter(c)); return output; }
-  const result = await getPool().query('SELECT id,name,realm,region,display_name,logo_name,logo_mime,logo_updated_at,motd_text,motd_updated_at,motd_updated_by,guild_info_text,guild_info_updated_at,guild_info_updated_by,front_message_title,front_message_body,front_message_updated_at,front_message_updated_by,roster_captured_at,guild_meta_captured_at,blizzard_guild_id FROM guilds WHERE id=$1',[activeGuildId]);
+  const result = await getPool().query('SELECT id,name,realm,region,display_name,logo_name,logo_mime,logo_updated_at,motd_text,motd_updated_at,motd_updated_by,guild_info_text,guild_info_updated_at,guild_info_updated_by,front_message_title,front_message_body,front_message_updated_at,front_message_updated_by,recap_prefix,recap_postfix,roster_captured_at,guild_meta_captured_at,blizzard_guild_id FROM guilds WHERE id=$1',[activeGuildId]);
   const guild = result.rows[0]; if (!guild) { output.characters = accountCharactersRaw.map(c => safeCharacter(c)); return output; }
   const state = await loadGuildState(getPool(), activeGuildId, guild);
   const activeGuildSlug = activeGuildId.startsWith('bnet:') ? activeGuildId.split(':').slice(2).join(':') : null;
@@ -470,6 +470,10 @@ export async function getPortalData(request) {
     updatedAt: guild.front_message_updated_at instanceof Date ? guild.front_message_updated_at.toISOString() : (guild.front_message_updated_at ?? null),
     updatedBy: guild.front_message_updated_by ?? null,
   } : null;
+  output.recapSettings = {
+    prefix: guild.recap_prefix ?? '',
+    postfix: guild.recap_postfix ?? '',
+  };
   output.news = (Array.isArray(state.news) ? state.news : []).map(item => ({
     ...item,
     html: sanitizeNewsHtml(item.body)
@@ -1045,16 +1049,18 @@ export async function getGuildRecapData(request) {
   need(data.account, 'Sign in before fetching guild recaps.', 401);
   need(data.guild, 'Verify your guild membership before fetching guild recaps.', 403);
   const guildName = data.guild.name || 'Band of the Helping Hand';
+  const prefixMessage = data.recapSettings?.prefix || '';
+  const postfixMessage = data.recapSettings?.postfix || '';
   const stripSlashG = (lines) => (lines || []).map(l => String(l || '').replace(/^\/g\s+/i, '').trim()).filter(Boolean);
   return {
     ok: true,
     updatedAt: Math.floor(Date.now() / 1000),
     guildName,
     recaps: {
-      '1': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 1, formatCopper })),
-      '7': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 7, formatCopper })),
-      '30': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 30, formatCopper })),
-      '0': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 0, formatCopper })),
+      '1': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 1, formatCopper, prefixMessage, postfixMessage })),
+      '7': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 7, formatCopper, prefixMessage, postfixMessage })),
+      '30': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 30, formatCopper, prefixMessage, postfixMessage })),
+      '0': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 0, formatCopper, prefixMessage, postfixMessage })),
     },
   };
 }
@@ -1586,6 +1592,17 @@ export async function handleAction(request, address) {
         [guild.id]
       );
       return { ok: true, message: 'Front page message cleared.' };
+    } else if (body.action === 'save-recap-settings') {
+      need(access.isGuildMaster, 'Only the Guild Master can update guild chat recap messages.');
+      const prefix = typeof body.prefix === 'string' ? body.prefix.replace(/\s+/g, ' ').trim() : '';
+      const postfix = typeof body.postfix === 'string' ? body.postfix.replace(/\s+/g, ' ').trim() : '';
+      need(prefix.length <= 240 && !/[\x00-\x1f]/.test(prefix), 'Recap prefix must be 240 characters or fewer.', 400);
+      need(postfix.length <= 240 && !/[\x00-\x1f]/.test(postfix), 'Recap postfix must be 240 characters or fewer.', 400);
+      await db.query(
+        `UPDATE guilds SET recap_prefix=$2, recap_postfix=$3 WHERE id=$1`,
+        [guild.id, prefix || null, postfix || null]
+      );
+      return { ok: true, message: 'Recap prefix and postfix saved. Sync in the desktop app to update /hh recap.' };
     } else if (body.action === 'publish-news' || body.action === 'edit-news') {
       requirePermission('manageAnnouncements','Your selected character cannot manage guild news.');
       const title = typeof body.title === 'string' ? body.title.trim() : '';

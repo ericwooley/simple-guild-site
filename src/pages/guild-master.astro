@@ -13,15 +13,17 @@ import { rankQualityClass } from '../server/rarity.mjs';
 import { buildGuildChatHighlights } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 import { DEFAULT_REVIEW_MACRO_TEMPLATE, DEFAULT_REVIEW_MACRO_TITLE } from '../server/feedbackLinks.mjs';
-const {account, guild, characters, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage} = await getPortalData(Astro.request);
+const {account, guild, characters, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage, recapSettings} = await getPortalData(Astro.request);
 const hasCustomReviewMacro = macros.length > 0;
 const siteOrigin = (process.env.APP_ORIGIN || Astro.url.origin).replace(/\/+$/, '');
 const guildDisplayName = guild?.name || 'Band of the Helping Hand';
+const recapPrefix = recapSettings?.prefix || '';
+const recapPostfix = recapSettings?.postfix || '';
 const highlightPresets = isGuildMaster ? [
-  { key: '1', label: 'Last 24 hours', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 1, formatCopper }) },
-  { key: '7', label: 'Last 7 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 7, formatCopper }) },
-  { key: '30', label: 'Last 30 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 30, formatCopper }) },
-  { key: '0', label: 'All time', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 0, formatCopper }) },
+  { key: '1', label: 'Last 24 hours', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 1, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix }) },
+  { key: '7', label: 'Last 7 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 7, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix }) },
+  { key: '30', label: 'Last 30 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 30, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix }) },
+  { key: '0', label: 'All time', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 0, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix }) },
 ] : [];
 const defaultHighlight = highlightPresets.find(p => p.key === '7') ?? highlightPresets[0] ?? null;
 const bankNamesText = designatedBanks.map(b => b.name).join('\n');
@@ -71,6 +73,22 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
             </article>
           ))}
         </div>
+        <details class="column-picker" style="margin-top: 14px;" open={Boolean(recapPrefix || recapPostfix) || undefined}>
+          <summary class="column-picker-summary">
+            <span class="column-picker-label">Recap prefix &amp; postfix messages</span>
+            {(recapPrefix || recapPostfix) && <span class="badge">Active</span>}
+          </summary>
+          <div class="macro-builder-body">
+            <ActionForm action="save-recap-settings" label="Save recap messages" class="stacked-form">
+              <label>Prefix message (prepended before the recap)
+                <input name="prefix" type="text" maxlength="240" value={recapPrefix} placeholder="e.g., Happy Sunday guild! Here's our latest update:" />
+              </label>
+              <label>Postfix message (appended after the recap)
+                <input name="postfix" type="text" maxlength="240" value={recapPostfix} placeholder="e.g., Log thank-yous & browse the bank at bandofthehelpinghand.com!" />
+              </label>
+            </ActionForm>
+          </div>
+        </details>
       </div>
     )}
   </GuildPanel>
