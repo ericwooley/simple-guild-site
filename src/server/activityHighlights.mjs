@@ -389,7 +389,7 @@ export function buildGuildLeaderboardMessages(roster, {
   // Roll up alt scores into their primary character so no alt activity is lost and no player appears twice.
   const byPrimary = new Map();
   for (const m of roster || []) {
-    if (!m || !m.name) continue;
+    if (!m || !m.name || m.isBankAlt) continue;
     const key = m.primaryCharacter?.id || m.id || m.name.toLowerCase();
     const displayName = m.primaryCharacter?.name || m.name;
     let agg = byPrimary.get(key);

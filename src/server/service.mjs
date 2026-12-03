@@ -603,26 +603,41 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     }
     return { count, points };
   };
+  const bankAltNorms = new Set();
+  for (const b of state.banks ?? []) {
+    if (b?.name && b.sourceKind !== 'guild-bank') {
+      bankAltNorms.add(normalize(b.name));
+    }
+  }
+  for (const c of state.roster ?? []) {
+    if (c?.name && typeof c.guildRank === 'string' && /\bbank\b/i.test(c.guildRank)) {
+      bankAltNorms.add(normalize(c.name));
+    }
+  }
   const baseRoster = state.roster.map(c => {
     const charMatch = state.characters.find(ch => ch.id === c.id)
       ?? state.characters.find(ch => ch.active !== false && characterKey(ch) === characterKey(c))
       ?? state.characters.find(ch => ch.active !== false && normalize(ch.name) === normalize(c.name));
     const resolvedId = charMatch?.id ?? c.id;
     const norm = normalize(c.name);
-    const donationStats = donationByNorm.get(norm) ?? { count: 0, copperBig: 0n };
-    const manualStats = manualContribStats(resolvedId, norm);
+    const isBankAlt = bankAltNorms.has(norm);
+    const donationStats = isBankAlt ? { count: 0, copperBig: 0n } : (donationByNorm.get(norm) ?? { count: 0, copperBig: 0n });
+    const manualStats = isBankAlt ? { count: 0, copperBig: 0n } : manualContribStats(resolvedId, norm);
     const rawTotalBig = donationStats.copperBig + manualStats.copperBig;
     const totalContributionBig = rawTotalBig > 0n ? rawTotalBig : 0n;
     const totalContributionCopper = clampSafeInt(totalContributionBig);
-    const withdrawStats = canManageContributions ? (withdrawByNorm.get(norm) ?? { count: 0, copperBig: 0n }) : null;
+    const withdrawStats = canManageContributions
+      ? (isBankAlt ? { count: 0, copperBig: 0n } : (withdrawByNorm.get(norm) ?? { count: 0, copperBig: 0n }))
+      : null;
     const netBig = withdrawStats ? totalContributionBig - withdrawStats.copperBig : null;
     const safeChar = safeCharacter(c, state);
-    const { count: commendationCount, points: helpingPoints } = commendationStats(resolvedId, c.name);
-    const donationPoints = donationHonorPoints(totalContributionBig);
+    const { count: commendationCount, points: helpingPoints } = isBankAlt ? { count: 0, points: 0 } : commendationStats(resolvedId, c.name);
+    const donationPoints = isBankAlt ? 0 : donationHonorPoints(totalContributionBig);
     const reputation = reputationStanding(helpingPoints + donationPoints);
     return {
       ...safeChar,
       id: resolvedId,
+      isBankAlt,
       verified: Boolean(charMatch?.verified || c.verified),
       className: c.className ?? charMatch?.className ?? null,
       online: Boolean(c.online ?? charMatch?.online),
@@ -743,7 +758,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
   }));
   const rolledDonations = rollupDonationTransactions(
     output.bankTransactions
-      .filter(t => t.isDonation)
+      .filter(t => t.isDonation && !(t.actorName && bankAltNorms.has(normalize(t.actorName))))
       .map(t => {
         const attr = resolveDonationAttribution(t.actorName, t.actorCharacterId);
         return { ...t, ...attr };
@@ -903,6 +918,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
   const itemDonationByExact = new Map();
   const itemDonationById = new Map();
   for (const row of itemDonationRows) {
+    if (row.actorName && bankAltNorms.has(normalize(row.actorName))) continue;
     const exactKey = `${row.itemId}:${row.suffixId ?? 0}`;
     const isoAt = row.occurredAt instanceof Date ? row.occurredAt.toISOString() : row.occurredAt;
     const attr = row.actorName ? resolveDonationAttribution(row.actorName, null) : { actorName: null, actorCharacterId: null };
@@ -912,6 +928,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
   }
   for (const entry of output.guildBankHistory ?? []) {
     if (entry.type !== 'deposit' || !entry.itemId) continue;
+    if (entry.actor && bankAltNorms.has(normalize(entry.actor))) continue;
     const attr = entry.actor ? resolveDonationAttribution(entry.actor, null) : { actorName: null, actorCharacterId: null };
     const rec = { donatedAt: entry.occurredAt, donatedBy: attr.actorName || entry.actor || null, donatedByCharacterId: attr.actorCharacterId ?? null };
     if (!itemDonationById.has(entry.itemId)) itemDonationById.set(entry.itemId, rec);
@@ -976,7 +993,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
   } catch {}
   output.bankAnalytics = buildBankAnalytics({
     bank: output.bank,
-    bankTransactions: output.bankTransactions,
+    bankTransactions: output.bankTransactions.filter(t => !(t.actorName && bankAltNorms.has(normalize(t.actorName)))),
     bankCashCopper,
     valueSnapshots,
   });
@@ -1247,6 +1264,7 @@ export async function getGuildAddonData(request) {
   };
   const primaryStatsById = new Map();
   for (const m of data.roster ?? []) {
+    if (m.isBankAlt) continue;
     const key = m.primaryCharacter?.id || m.id;
     if (!key) continue;
     const prev = primaryStatsById.get(key) ?? { rep: 0, donatedCopper: 0, netCopper: 0, hasNet: false };

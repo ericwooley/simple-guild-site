@@ -174,6 +174,15 @@ test('buildGuildLeaderboardMessages rolls up alt scores into primary and avoids 
   assert.ok(combined.includes('#5 Farawynn Stormshadow'), 'Should include 5th place without truncating');
   assert.ok(combined.includes('Omaron Skyflame (135g)'), 'Should roll alt donations into primary');
   assert.ok(!combined.includes('Linda Helpinghand'), 'Should not list linked alt separately');
+
+  // Bank alts marked isBankAlt should never be rolled into primary totals
+  const withBankAlt = [
+    ...roster,
+    { id: '99', name: 'Bank Mule', isBankAlt: true, primaryCharacter: { id: '1', name: 'Omaron Skyflame' }, reputationCount: 500, commendationCount: 10, helpingPoints: 150, donatedCopper: 9000000 },
+  ];
+  const bankAltCombined = buildGuildLeaderboardMessages(withBankAlt).join(' ');
+  assert.ok(bankAltCombined.includes('#1 Omaron Skyflame (Exalted, 285)'), 'Should ignore isBankAlt rep');
+  assert.ok(bankAltCombined.includes('Omaron Skyflame (135g)'), 'Should ignore isBankAlt donations');
   for (const msg of messages) {
     assert.ok(!msg.includes('|'));
     assert.ok(msg.length <= 255);
