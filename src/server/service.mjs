@@ -26,7 +26,7 @@ import { buildShortFeedbackUrl, getOrCreateFeedbackShortUrl, loadCachedFeedbackS
 import { rollupDonationTransactions } from './activityRollup.mjs';
 import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, buildStatusUpdateParts, sanitizeProfilePlug } from './activityHighlights.mjs';
 import { buildBankAnalytics } from './bankAnalytics.mjs';
-const DEFAULT_RECAP_SETTINGS = () => ({ prefix: '', postfix: '', days: 7, includePrefix: true, includeRecap: true, includeBank: true, includeLiquidation: true, liquidationDays: 7, liquidationExcludedItemIds: [], includeLeaderboard: true, includePostfix: true });
+const DEFAULT_RECAP_SETTINGS = () => ({ prefix: '', postfix: '', days: 7, includePrefix: true, includeRecap: true, includeQuotes: true, includeBank: true, includeLiquidation: true, liquidationDays: 7, liquidationExcludedItemIds: [], includeLeaderboard: true, includePostfix: true });
 const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,recapSettings:DEFAULT_RECAP_SETTINGS(),news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
 const NO_PERMISSIONS = {approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false};
@@ -484,6 +484,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     days: validDays,
     includePrefix: rc.includePrefix !== false,
     includeRecap: rc.includeRecap !== false,
+    includeQuotes: rc.includeQuotes !== false,
     includeBank: rc.includeBank !== false,
     includeLiquidation: rc.includeLiquidation !== false,
     liquidationDays,
@@ -1143,6 +1144,7 @@ export async function getGuildRecapData(request) {
         bankAnalytics,
         includePrefix: rs.includePrefix,
         includeRecap: rs.includeRecap,
+        includeQuotes: rs.includeQuotes,
         includeBank: rs.includeBank,
         includeLiquidation: rs.includeLiquidation,
         liquidationDays: rs.liquidationDays,
@@ -1156,13 +1158,16 @@ export async function getGuildRecapData(request) {
       postfix: postfixMessage ? [postfixMessage.replace(/\s+/g, ' ').trim().slice(0, 240)] : [],
       separator: '--- === ---',
       recap: parts.byDays,
+      quotes: parts.quotesByDays,
       bank: parts.bankTreasury,
       liquidation: parts.liquidation,
       leaderboard: parts.leaderboard,
+      leaderboardRepOnly: parts.leaderboardRepOnly,
       defaults: {
         days: String(rs.days),
         includePrefix: Boolean(rs.includePrefix),
         includeRecap: Boolean(rs.includeRecap),
+        includeQuotes: Boolean(rs.includeQuotes),
         includeBank: Boolean(rs.includeBank),
         includeLiquidation: Boolean(rs.includeLiquidation),
         includeLeaderboard: Boolean(rs.includeLeaderboard),
@@ -1912,6 +1917,7 @@ export async function handleAction(request, address) {
         days,
         includePrefix: toBool(body.includePrefix, true),
         includeRecap: toBool(body.includeRecap, true),
+        includeQuotes: toBool(body.includeQuotes, true),
         includeBank: toBool(body.includeBank, true),
         includeLiquidation: toBool(body.includeLiquidation, true),
         liquidationDays,

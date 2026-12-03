@@ -16,6 +16,7 @@ type recapComposerDefaults struct {
 	Days               string `json:"days"`
 	IncludePrefix      bool   `json:"includePrefix"`
 	IncludeRecap       bool   `json:"includeRecap"`
+	IncludeQuotes      bool   `json:"includeQuotes"`
 	IncludeBank        bool   `json:"includeBank"`
 	IncludeLiquidation bool   `json:"includeLiquidation"`
 	IncludeLeaderboard bool   `json:"includeLeaderboard"`
@@ -24,14 +25,16 @@ type recapComposerDefaults struct {
 }
 
 type recapComposer struct {
-	Prefix      []string              `json:"prefix"`
-	Postfix     []string              `json:"postfix"`
-	Separator   string                `json:"separator"`
-	Recap       map[string][]string   `json:"recap"`
-	Bank        []string              `json:"bank"`
-	Liquidation []string              `json:"liquidation"`
-	Leaderboard []string              `json:"leaderboard"`
-	Defaults    recapComposerDefaults `json:"defaults"`
+	Prefix             []string              `json:"prefix"`
+	Postfix            []string              `json:"postfix"`
+	Separator          string                `json:"separator"`
+	Recap              map[string][]string   `json:"recap"`
+	Quotes             map[string][]string   `json:"quotes"`
+	Bank               []string              `json:"bank"`
+	Liquidation        []string              `json:"liquidation"`
+	Leaderboard        []string              `json:"leaderboard"`
+	LeaderboardRepOnly []string              `json:"leaderboardRepOnly"`
+	Defaults           recapComposerDefaults `json:"defaults"`
 }
 
 type recapResponse struct {
@@ -125,6 +128,13 @@ func formatRecapLua(recap recapResponse) string {
 			b.WriteString(",\n")
 		}
 		b.WriteString("    },\n")
+		b.WriteString("    quotes = {\n")
+		for _, key := range []string{"1", "7", "30", "0"} {
+			b.WriteString(fmt.Sprintf("      [%q] = ", key))
+			writeLuaStringList(&b, "      ", c.Quotes[key])
+			b.WriteString(",\n")
+		}
+		b.WriteString("    },\n")
 		b.WriteString("    bank = ")
 		writeLuaStringList(&b, "    ", c.Bank)
 		b.WriteString(",\n")
@@ -133,6 +143,9 @@ func formatRecapLua(recap recapResponse) string {
 		b.WriteString(",\n")
 		b.WriteString("    leaderboard = ")
 		writeLuaStringList(&b, "    ", c.Leaderboard)
+		b.WriteString(",\n")
+		b.WriteString("    leaderboardRepOnly = ")
+		writeLuaStringList(&b, "    ", c.LeaderboardRepOnly)
 		b.WriteString(",\n")
 		d := c.Defaults
 		days := d.Days
@@ -147,6 +160,7 @@ func formatRecapLua(recap recapResponse) string {
 		b.WriteString(fmt.Sprintf("      days = %q,\n", days))
 		b.WriteString(fmt.Sprintf("      includePrefix = %t,\n", d.IncludePrefix))
 		b.WriteString(fmt.Sprintf("      includeRecap = %t,\n", d.IncludeRecap))
+		b.WriteString(fmt.Sprintf("      includeQuotes = %t,\n", d.IncludeQuotes))
 		b.WriteString(fmt.Sprintf("      includeBank = %t,\n", d.IncludeBank))
 		b.WriteString(fmt.Sprintf("      includeLiquidation = %t,\n", d.IncludeLiquidation))
 		b.WriteString(fmt.Sprintf("      includeLeaderboard = %t,\n", d.IncludeLeaderboard))

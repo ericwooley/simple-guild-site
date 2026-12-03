@@ -177,18 +177,30 @@ function packGuildChatMessages(segments, { prefix = '/g ', maxLen = 250 } = {}) 
   });
 }
 
-function buildBankTreasurySegment({ bankAnalytics = null, formatCopper = (v) => `${Number(v || 0)}c` } = {}) {
+function compactChatCopper(copper) {
+  const c = Math.max(0, Math.round(Number(copper) || 0));
+  if (c >= 10000) return `${Math.round(c / 10000)}g`;
+  if (c >= 100) return `${Math.round(c / 100)}s`;
+  return `${c}c`;
+}
+
+function buildBankTreasurySegment({ bankAnalytics = null } = {}) {
   const summary = bankAnalytics?.summary;
   if (summary && (summary.hasCashData || summary.itemValueCopper > 0 || summary.uniqueItems > 0)) {
     const parts = [];
-    if (summary.hasCashData) parts.push(`${formatCopper(summary.cashCopper)} gold`);
-    if (summary.itemValueCopper > 0) parts.push(`${formatCopper(summary.itemValueCopper)} in items`);
+    if (summary.hasCashData) parts.push(`${compactChatCopper(summary.cashCopper)} gold`);
+    if (summary.itemValueCopper > 0) parts.push(`${compactChatCopper(summary.itemValueCopper)} in items`);
     if (summary.uniqueItems > 0) parts.push(`${summary.uniqueItems} unique`);
     if (parts.length) {
       return [`Guild bank: ${parts.join(', ')}`];
     }
   }
   return [];
+}
+
+function isGearItemClass(itemClass) {
+  const cls = String(itemClass || '').trim().toLowerCase();
+  return cls === 'armor' || cls === 'weapon';
 }
 
 function buildLiquidationSegment({ bank = [], nowMs = Date.now(), liquidationDays = 7, excludedItemIds = [] } = {}) {
@@ -206,19 +218,17 @@ function buildLiquidationSegment({ bank = [], nowMs = Date.now(), liquidationDay
     .map(item => {
       const sinceMs = Date.parse(item.inBankSince);
       const ageDays = Math.floor((nowMs - sinceMs) / (86400 * 1000));
+      const reqLvl = Number(item.requiredLevel) || 0;
       return {
         name: String(item.name).trim(),
-        requiredLevel: Number(item.requiredLevel) > 0 ? Number(item.requiredLevel) : null,
+        requiredLevel: reqLvl > 1 && isGearItemClass(item.itemClass) ? reqLvl : null,
         ageDays,
       };
     })
     .sort((a, b) => b.ageDays - a.ageDays || a.name.localeCompare(b.name));
 
   if (!aging.length) return [];
-  const entries = aging.map(g => {
-    const meta = [g.requiredLevel ? `Lv${g.requiredLevel}` : null, `${g.ageDays}d`].filter(Boolean).join(', ');
-    return `${g.name} (${meta})`;
-  });
+  const entries = aging.map(g => (g.requiredLevel ? `${g.name} (Lv${g.requiredLevel})` : g.name));
   const firstHead = `Claim before liquidation (${thresholdDays}d+ in bank, ${aging.length}): `;
   const contHead = 'Liquidation (cont): ';
   const maxBody = 240;
@@ -247,23 +257,48 @@ function buildBankHighlightSegments({ bank = [], bankAnalytics = null, nowMs = D
   ];
 }
 
+function buildThankYouQuoteSegments(activityFeed, { days = 7, nowMs = Date.now(), maxQuotes = 2 } = {}) {
+  const cutoffMs = days > 0 ? nowMs - days * 86400 * 1000 : 0;
+  const commendations = (activityFeed || []).filter(entry => {
+    if (!entry || entry.kind !== 'commendation') return false;
+    if (cutoffMs > 0) {
+      const ts = Date.parse(entry.createdAt || '');
+      if (Number.isNaN(ts) || ts < cutoffMs) return false;
+    }
+    return true;
+  });
+  return commendations.slice(0, Math.max(0, maxQuotes)).map(c => {
+    const recipients = (c.recipients?.length ? c.recipients : [{ characterName: c.characterName }])
+      .map(r => r.characterName)
+      .filter(Boolean);
+    const recStr = recipients.length > 1
+      ? `${recipients.slice(0, -1).join(', ')} & ${recipients[recipients.length - 1]}`
+      : (recipients[0] || 'a guildmate');
+    const cleanMsg = String(c.message || '').replace(/\s+/g, ' ').trim();
+    const snippet = cleanMsg.length > 90 ? `${cleanMsg.slice(0, 87)}...` : cleanMsg;
+    return `${c.authorName} -> ${recStr}: "${snippet}"`;
+  });
+}
+
 export function buildGuildChatHighlights(activityFeed, {
   guildName = 'Band of the Helping Hand',
   days = 7,
   label = null,
   nowMs = Date.now(),
-  formatCopper = (v) => `${Number(v || 0)}c`,
+  formatCopper = compactChatCopper,
   maxLen = 250,
   prefixMessage = '',
   postfixMessage = '',
   bank = [],
   bankAnalytics = null,
+  includeQuotes = true,
+  maxQuotes = 2,
 } = {}) {
   const cutoffMs = days > 0 ? nowMs - days * 86400 * 1000 : 0;
   const shortPeriod = label || (days === 1 ? '24h' : days > 0 ? `${days}d` : 'All-time');
   const cleanPrefix = String(prefixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
   const cleanPostfix = String(postfixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
-  const bankSegments = buildBankHighlightSegments({ bank, bankAnalytics, nowMs, formatCopper });
+  const bankSegments = buildBankHighlightSegments({ bank, bankAnalytics, nowMs, formatCopper: compactChatCopper });
 
   const filtered = (activityFeed || []).filter(entry => {
     if (!entry) return false;
@@ -325,7 +360,7 @@ export function buildGuildChatHighlights(activityFeed, {
   const summaryParts = [];
   if (commendations.length) summaryParts.push(`${commendations.length} ${commendations.length === 1 ? 'thank-you' : 'thank-yous'}`);
   if (donations.length) {
-    const val = totalDonatedCopper > 0 ? ` (${formatCopper(totalDonatedCopper)})` : '';
+    const val = totalDonatedCopper > 0 ? ` (${compactChatCopper(totalDonatedCopper)})` : '';
     summaryParts.push(`${donations.length} ${donations.length === 1 ? 'donation' : 'donations'}${val}`);
   }
   segments.push(`[${shortPeriod} Recap] ${summaryParts.join(' & ')}!`);
@@ -334,18 +369,10 @@ export function buildGuildChatHighlights(activityFeed, {
     segments.push(`Top helpers: ${topHelpers.map(([n, cnt]) => `${n} (${cnt})`).join(', ')}`);
   }
   if (topDonors.length) {
-    segments.push(`Top donors: ${topDonors.map(([n, st]) => `${n} (${st.copper > 0 ? formatCopper(st.copper) : `${st.count}x`})`).join(', ')}`);
+    segments.push(`Top donors: ${topDonors.map(([n, st]) => `${n} (${st.copper > 0 ? compactChatCopper(st.copper) : `${st.count}x`})`).join(', ')}`);
   }
-  for (const c of commendations.slice(0, 6)) {
-    const recipients = (c.recipients?.length ? c.recipients : [{ characterName: c.characterName }])
-      .map(r => r.characterName)
-      .filter(Boolean);
-    const recStr = recipients.length > 1
-      ? `${recipients.slice(0, -1).join(', ')} & ${recipients[recipients.length - 1]}`
-      : (recipients[0] || 'a guildmate');
-    const cleanMsg = String(c.message || '').replace(/\s+/g, ' ').trim();
-    const snippet = cleanMsg.length > 90 ? `${cleanMsg.slice(0, 87)}...` : cleanMsg;
-    segments.push(`${c.authorName} -> ${recStr}: "${snippet}"`);
+  if (includeQuotes) {
+    segments.push(...buildThankYouQuoteSegments(activityFeed, { days, nowMs, maxQuotes }));
   }
   segments.push(...bankSegments);
   if (cleanPostfix) segments.push(cleanPostfix);
@@ -355,8 +382,9 @@ export function buildGuildChatHighlights(activityFeed, {
 
 export function buildGuildLeaderboardMessages(roster, {
   guildName = 'Band of the Helping Hand',
-  formatCopper = (v) => `${Number(v || 0)}c`,
+  formatCopper = compactChatCopper,
   maxLen = 250,
+  reputationOnly = false,
 } = {}) {
   // Roll up alt scores into their primary character so no alt activity is lost and no player appears twice.
   const byPrimary = new Map();
@@ -395,7 +423,9 @@ export function buildGuildLeaderboardMessages(roster, {
 
   const rolled = [...byPrimary.values()].map(a => {
     const standing = reputationStanding(a.reputationCount);
-    return { ...a, standingLabel: standing?.label || a.standingLabel || 'Neutral' };
+    const rawLabel = standing?.label || a.standingLabel || 'Neutral';
+    const cleanLabel = String(rawLabel).replace(/\s*\(\d+\)\s*$/, '').trim() || 'Neutral';
+    return { ...a, standingLabel: cleanLabel };
   });
 
   const topRep = rolled
@@ -435,15 +465,15 @@ export function buildGuildLeaderboardMessages(roster, {
   };
 
   if (topRep.length) {
-    pushCategory('[Guild Leaderboard] Top Reputation', topRep.map((m, i) => `#${i + 1} ${m.name} (${m.standingLabel}, ${m.reputationCount} pts)`));
+    pushCategory('[Guild Leaderboard] Top Reputation', topRep.map((m, i) => `#${i + 1} ${m.name} (${m.standingLabel}, ${m.reputationCount})`));
   }
-  if (topHelpers.length) {
+  if (!reputationOnly && topHelpers.length) {
     const hPrefix = segments.length ? 'Top Helpers' : '[Guild Leaderboard] Top Helpers';
     pushCategory(hPrefix, topHelpers.map((m, i) => `#${i + 1} ${m.name} (${m.commendationCount} ${m.commendationCount === 1 ? 'thank' : 'thanks'})`));
   }
-  if (topDonors.length) {
+  if (!reputationOnly && topDonors.length) {
     const dPrefix = segments.length ? 'Top Donors' : '[Guild Leaderboard] Top Donors';
-    pushCategory(dPrefix, topDonors.map((m, i) => `#${i + 1} ${m.name} (${formatCopper(m.donatedCopper)})`));
+    pushCategory(dPrefix, topDonors.map((m, i) => `#${i + 1} ${m.name} (${compactChatCopper(m.donatedCopper)})`));
   }
 
   return packGuildChatMessages(segments, { maxLen });
@@ -465,6 +495,7 @@ export function buildCombinedGuildUpdateMessages({
   separator = '--- === ---',
   includePrefix = true,
   includeRecap = true,
+  includeQuotes = true,
   includeBank = true,
   includeLiquidation = true,
   liquidationDays = 7,
@@ -490,16 +521,20 @@ export function buildCombinedGuildUpdateMessages({
           nowMs,
           formatCopper,
           maxLen,
+          includeQuotes: false,
         })
       )
     : [];
+  const quoteBody = includeQuotes
+    ? stripPrefixAndPart(packGuildChatMessages(buildThankYouQuoteSegments(activityFeed, { days, nowMs, maxQuotes: 2 }), { maxLen }))
+    : [];
 
   const bankSegments = [
-    ...(includeBank ? buildBankTreasurySegment({ bankAnalytics, formatCopper }) : []),
+    ...(includeBank ? buildBankTreasurySegment({ bankAnalytics }) : []),
     ...(includeLiquidation ? buildLiquidationSegment({ bank, nowMs, liquidationDays, excludedItemIds: liquidationExcludedItemIds }) : []),
   ];
   const bankBody = bankSegments.length ? stripPrefixAndPart(packGuildChatMessages(bankSegments, { maxLen })) : [];
-  const mainBody = [...recapBody, ...bankBody];
+  const mainBody = [...recapBody, ...quoteBody, ...bankBody];
 
   const leaderboardBody = includeLeaderboard
     ? stripPrefixAndPart(
@@ -507,6 +542,7 @@ export function buildCombinedGuildUpdateMessages({
           guildName,
           formatCopper,
           maxLen,
+          reputationOnly: includeRecap,
         })
       )
     : [];
@@ -543,12 +579,15 @@ export function buildStatusUpdateParts({
       .map(l => String(l || '').replace(/^\/g\s+/i, '').replace(/^\(\d+\/\d+\)\s*/, '').trim())
       .filter(Boolean);
   const byDays = {};
+  const quotesByDays = {};
   for (const d of [1, 7, 30, 0]) {
-    byDays[String(d)] = strip(buildGuildChatHighlights(activityFeed, { guildName, days: d, nowMs, formatCopper, maxLen }));
+    byDays[String(d)] = strip(buildGuildChatHighlights(activityFeed, { guildName, days: d, nowMs, formatCopper, maxLen, includeQuotes: false }));
+    quotesByDays[String(d)] = strip(packGuildChatMessages(buildThankYouQuoteSegments(activityFeed, { days: d, nowMs, maxQuotes: 2 }), { maxLen }));
   }
-  const bankTreasury = strip(packGuildChatMessages(buildBankTreasurySegment({ bankAnalytics, formatCopper }), { maxLen }));
+  const bankTreasury = strip(packGuildChatMessages(buildBankTreasurySegment({ bankAnalytics }), { maxLen }));
   const liquidation = strip(packGuildChatMessages(buildLiquidationSegment({ bank, nowMs, liquidationDays, excludedItemIds: liquidationExcludedItemIds }), { maxLen }));
-  const leaderboard = strip(buildGuildLeaderboardMessages(roster, { guildName, formatCopper, maxLen }));
+  const leaderboard = strip(buildGuildLeaderboardMessages(roster, { guildName, formatCopper, maxLen, reputationOnly: false }));
+  const leaderboardRepOnly = strip(buildGuildLeaderboardMessages(roster, { guildName, formatCopper, maxLen, reputationOnly: true }));
   const bankItems = [];
   const seenItemIds = new Set();
   for (const item of bank || []) {
@@ -558,14 +597,15 @@ export function buildStatusUpdateParts({
     seenItemIds.add(itemId);
     const sinceMs = Date.parse(item.inBankSince || '');
     const ageDays = Number.isNaN(sinceMs) ? 0 : Math.max(0, Math.floor((nowMs - sinceMs) / 86400000));
+    const reqLvl = Number(item.requiredLevel) || 0;
     bankItems.push({
       itemId,
       name: String(item.name).trim(),
       itemClass: item.itemClass || '',
-      requiredLevel: Number(item.requiredLevel) > 0 ? Number(item.requiredLevel) : null,
+      requiredLevel: reqLvl > 1 && isGearItemClass(item.itemClass) ? reqLvl : null,
       ageDays,
     });
   }
   bankItems.sort((a, b) => b.ageDays - a.ageDays || a.name.localeCompare(b.name));
-  return { byDays, bankTreasury, liquidation, leaderboard, bankItems };
+  return { byDays, quotesByDays, bankTreasury, liquidation, leaderboard, leaderboardRepOnly, bankItems };
 }

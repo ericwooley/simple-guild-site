@@ -147,8 +147,9 @@ test('buildGuildChatHighlights includes bank gold status and items over liquidat
   const combined = messages.join(' ');
   assert.ok(combined.includes('Guild bank: 42g gold, 125g in items, 18 unique'));
   assert.ok(combined.includes('Claim before liquidation (7d+ in bank, 2):'));
-  assert.ok(combined.includes('Green Iron Hauberk (Lv24, 10d)'));
-  assert.ok(combined.includes('Wicked Dagger (Lv19, 10d)'));
+  assert.ok(combined.includes('Green Iron Hauberk (Lv24)'));
+  assert.ok(combined.includes('Wicked Dagger (Lv19)'));
+  assert.ok(!combined.includes('10d'), 'Should not repeat per-item age in liquidation line');
   assert.ok(!combined.includes('Fresh Sword'), 'Should exclude items under threshold');
   assert.ok(!combined.includes('Wool Cloth'), 'Should exclude items in liquidationExcludedItemIds');
   for (const msg of messages) {
@@ -168,7 +169,8 @@ test('buildGuildLeaderboardMessages rolls up alt scores into primary and avoids 
   ];
   const messages = buildGuildLeaderboardMessages(roster, { formatCopper: (c) => `${Math.floor(c / 10000)}g` });
   const combined = messages.join(' ');
-  assert.ok(combined.includes('#1 Omaron Skyflame') && combined.includes('285 pts'), 'Should roll alt rep into primary');
+  assert.ok(combined.includes('#1 Omaron Skyflame (Exalted, 285)'), 'Should roll alt rep into primary without duplicating points');
+  assert.ok(!combined.includes('285 pts'), 'Should not duplicate rep number');
   assert.ok(combined.includes('#5 Farawynn Stormshadow'), 'Should include 5th place without truncating');
   assert.ok(combined.includes('Omaron Skyflame (135g)'), 'Should roll alt donations into primary');
   assert.ok(!combined.includes('Linda Helpinghand'), 'Should not list linked alt separately');
@@ -263,7 +265,7 @@ test('buildCombinedGuildUpdateMessages lists all liquidation items across multip
   assert.ok(messages[0].includes('Claim before liquidation (7d+ in bank, 14):'));
   assert.ok(messages[1].includes('Liquidation (cont):'));
   for (let i = 1; i <= 14; i++) {
-    assert.ok(joined.includes(`Aged Guild Relic ${i} (Lv${19 + i}, 15d)`), `Missing item ${i}`);
+    assert.ok(joined.includes(`Aged Guild Relic ${i} (Lv${19 + i})`), `Missing item ${i}`);
   }
   for (const msg of messages) {
     assert.ok(msg.length <= 255);

@@ -81,6 +81,7 @@ local function composerDefaults()
         days = days,
         includePrefix = d.includePrefix ~= false,
         includeRecap = d.includeRecap ~= false,
+        includeQuotes = d.includeQuotes ~= false,
         includeBank = d.includeBank ~= false,
         includeLiquidation = d.includeLiquidation ~= false,
         includeLeaderboard = d.includeLeaderboard ~= false,
@@ -97,6 +98,7 @@ local function getComposerState()
             days = def.days,
             includePrefix = def.includePrefix,
             includeRecap = def.includeRecap,
+            includeQuotes = def.includeQuotes,
             includeBank = def.includeBank,
             includeLiquidation = def.includeLiquidation,
             includeLeaderboard = def.includeLeaderboard,
@@ -109,6 +111,7 @@ local function getComposerState()
     end
     if st.includePrefix == nil then st.includePrefix = def.includePrefix end
     if st.includeRecap == nil then st.includeRecap = def.includeRecap end
+    if st.includeQuotes == nil then st.includeQuotes = def.includeQuotes end
     if st.includeBank == nil then st.includeBank = def.includeBank end
     if st.includeLiquidation == nil then st.includeLiquidation = def.includeLiquidation end
     if st.includeLeaderboard == nil then st.includeLeaderboard = def.includeLeaderboard end
@@ -143,13 +146,19 @@ local function buildComposedLines()
     if st.includeRecap and type(c.recap) == "table" then
         mainCount = mainCount + appendLines(lines, c.recap[st.days])
     end
+    if st.includeQuotes and type(c.quotes) == "table" then
+        mainCount = mainCount + appendLines(lines, c.quotes[st.days])
+    end
     if st.includeBank then
         mainCount = mainCount + appendLines(lines, c.bank)
     end
     if st.includeLiquidation then
         mainCount = mainCount + appendLines(lines, c.liquidation)
     end
-    local lbLines = (st.includeLeaderboard and type(c.leaderboard) == "table") and c.leaderboard or {}
+    local lbSource = (st.includeRecap and type(c.leaderboardRepOnly) == "table" and #c.leaderboardRepOnly > 0)
+        and c.leaderboardRepOnly
+        or (type(c.leaderboard) == "table" and c.leaderboard or {})
+    local lbLines = st.includeLeaderboard and lbSource or {}
     if mainCount > 0 and #lbLines > 0 and type(c.separator) == "string" and c.separator ~= "" then
         table.insert(lines, c.separator)
     end
@@ -404,8 +413,8 @@ local function renderTab(name)
         -- Preview box created once and reused across tab switches
         if not previewBox then
             previewBox = CreateFrame("Frame", nil, content, "BackdropTemplate")
-            previewBox:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -184)
-            previewBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -2, -184)
+            previewBox:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -206)
+            previewBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -2, -206)
             previewBox:SetHeight(148)
             previewBox:SetBackdrop({
                 bgFile = "Interface\\Buttons\\WHITE8X8",
@@ -433,7 +442,7 @@ local function renderTab(name)
 
         local postBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
         postBtn:SetSize(172, 24)
-        postBtn:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -340)
+        postBtn:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -362)
         postBtn:SetScript("OnClick", function()
             H.PostComposed(false)
         end)
@@ -537,7 +546,15 @@ local function renderTab(name)
             sectionTooltip("Activity Recap (" .. recapLabel(st.days) .. ")", lines, "No synced recap for this timeframe.")(tip)
         end)
 
-        local cbBank = makeCheckbox(content, 2, -154, "Bank treasury", st.includeBank, function(v)
+        local cbQuotes = makeCheckbox(content, 2, -154, "Thank-you quotes", st.includeQuotes, function(v)
+            st.includeQuotes = v
+            refreshPreview()
+        end, function(tip)
+            local lines = comp and comp.quotes and comp.quotes[st.days]
+            sectionTooltip("Thank-You Quotes (" .. recapLabel(st.days) .. ", top 2)", lines, "No thank-you quotes for this timeframe.")(tip)
+        end)
+
+        local cbBank = makeCheckbox(content, 2, -178, "Bank treasury", st.includeBank, function(v)
             st.includeBank = v
             refreshPreview()
         end, sectionTooltip("Bank Treasury", comp and comp.bank, "No synced bank treasury data."))
@@ -550,7 +567,12 @@ local function renderTab(name)
         local cbLb = makeCheckbox(content, 224, -130, "Leaderboard", st.includeLeaderboard, function(v)
             st.includeLeaderboard = v
             refreshPreview()
-        end, sectionTooltip("Guild Leaderboard", comp and comp.leaderboard, "No synced leaderboard data."))
+        end, function(tip)
+            local lines = (st.includeRecap and comp and comp.leaderboardRepOnly and #comp.leaderboardRepOnly > 0)
+                and comp.leaderboardRepOnly
+                or (comp and comp.leaderboard)
+            sectionTooltip("Guild Leaderboard", lines, "No synced leaderboard data.")(tip)
+        end)
 
         local cbPostfix = makeCheckbox(content, 224, -154, "Postfix", st.includePostfix, function(v)
             st.includePostfix = v
@@ -562,12 +584,14 @@ local function renderTab(name)
             st.days = d.days
             st.includePrefix = d.includePrefix
             st.includeRecap = d.includeRecap
+            st.includeQuotes = d.includeQuotes
             st.includeBank = d.includeBank
             st.includeLiquidation = d.includeLiquidation
             st.includeLeaderboard = d.includeLeaderboard
             st.includePostfix = d.includePostfix
             cbPrefix:SetChecked(st.includePrefix)
             cbRecap:SetChecked(st.includeRecap)
+            cbQuotes:SetChecked(st.includeQuotes)
             cbBank:SetChecked(st.includeBank)
             cbLiq:SetChecked(st.includeLiquidation)
             cbLb:SetChecked(st.includeLeaderboard)
@@ -679,7 +703,7 @@ end
 local function buildWindow()
     if window then return end
     local f = CreateFrame("Frame", "HelpingHandWindow", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(480, 434)
+    f:SetSize(480, 456)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)

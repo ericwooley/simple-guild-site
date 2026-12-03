@@ -16,6 +16,7 @@ interface Props {
     days: number;
     includePrefix: boolean;
     includeRecap: boolean;
+    includeQuotes: boolean;
     includeBank: boolean;
     includeLiquidation: boolean;
     liquidationDays: number;
@@ -25,8 +26,10 @@ interface Props {
   };
   parts: {
     byDays: Record<string, string[]>;
+    quotesByDays?: Record<string, string[]>;
     bankTreasury: string[];
     leaderboard: string[];
+    leaderboardRepOnly?: string[];
     bankItems: BankItemMeta[];
   };
   initialMessages: string[];
@@ -53,6 +56,7 @@ const bankItems = parts.bankItems || [];
       <div class="status-include-checks" role="group" aria-label="Include in status update">
         <label class="check-label"><input type="checkbox" name="includePrefix" value="1" checked={settings.includePrefix} data-sc-prefix-toggle /> Prefix</label>
         <label class="check-label"><input type="checkbox" name="includeRecap" value="1" checked={settings.includeRecap} data-sc-recap /> Activity recap</label>
+        <label class="check-label"><input type="checkbox" name="includeQuotes" value="1" checked={settings.includeQuotes} data-sc-quotes /> Thank-you quotes</label>
         <label class="check-label"><input type="checkbox" name="includeBank" value="1" checked={settings.includeBank} data-sc-bank /> Bank treasury</label>
         <label class="check-label"><input type="checkbox" name="includeLiquidation" value="1" checked={settings.includeLiquidation} data-sc-liquidation /> Liquidation notice</label>
         <label class="check-label"><input type="checkbox" name="includeLeaderboard" value="1" checked={settings.includeLeaderboard} data-sc-leaderboard /> Leaderboard</label>
@@ -123,8 +127,10 @@ const bankItems = parts.bankItems || [];
     if (!root) return;
     let parts: {
       byDays: Record<string, string[]>;
+      quotesByDays?: Record<string, string[]>;
       bankTreasury: string[];
       leaderboard: string[];
+      leaderboardRepOnly?: string[];
       bankItems: Array<{ itemId: number; name: string; itemClass: string; requiredLevel: number | null; ageDays: number }>;
     };
     try {
@@ -137,6 +143,7 @@ const bankItems = parts.bankItems || [];
     const liqDaysEl = root.querySelector<HTMLInputElement>('[data-sc-liq-days]');
     const prefixToggle = root.querySelector<HTMLInputElement>('[data-sc-prefix-toggle]');
     const recapToggle = root.querySelector<HTMLInputElement>('[data-sc-recap]');
+    const quotesToggle = root.querySelector<HTMLInputElement>('[data-sc-quotes]');
     const bankToggle = root.querySelector<HTMLInputElement>('[data-sc-bank]');
     const liqToggle = root.querySelector<HTMLInputElement>('[data-sc-liquidation]');
     const lbToggle = root.querySelector<HTMLInputElement>('[data-sc-leaderboard]');
@@ -176,10 +183,7 @@ const bankItems = parts.bankItems || [];
       const threshold = Number.isSafeInteger(rawDays) && rawDays >= 1 && rawDays <= 365 ? rawDays : 7;
       const aging = (parts.bankItems || []).filter(it => !excludedSet.has(it.itemId) && it.ageDays >= threshold);
       if (!aging.length) return [];
-      const entries = aging.map(it => {
-        const meta = [it.requiredLevel ? `Lv${it.requiredLevel}` : null, `${it.ageDays}d`].filter(Boolean).join(', ');
-        return clean(`${it.name} (${meta})`);
-      });
+      const entries = aging.map(it => clean(it.requiredLevel ? `${it.name} (Lv${it.requiredLevel})` : it.name));
       const firstHead = `Claim before liquidation (${threshold}d+ in bank, ${aging.length}): `;
       const contHead = 'Liquidation (cont): ';
       const maxBody = 240;
@@ -205,6 +209,7 @@ const bankItems = parts.bankItems || [];
       const excludedSet = syncExcluded();
       const daysKey = daysEl?.value || '7';
       const recapLines = recapToggle?.checked ? (parts.byDays?.[daysKey] || []) : [];
+      const quoteLines = quotesToggle?.checked ? (parts.quotesByDays?.[daysKey] || []) : [];
       const bankLines: string[] = [];
       if (bankToggle?.checked && parts.bankTreasury?.length) {
         bankLines.push(...parts.bankTreasury);
@@ -212,8 +217,9 @@ const bankItems = parts.bankItems || [];
       if (liqToggle?.checked) {
         bankLines.push(...buildLiquidationLines(excludedSet));
       }
-      const mainLines = [...recapLines, ...bankLines];
-      const lbLines = lbToggle?.checked ? (parts.leaderboard || []) : [];
+      const mainLines = [...recapLines, ...quoteLines, ...bankLines];
+      const lbSource = recapToggle?.checked && parts.leaderboardRepOnly?.length ? parts.leaderboardRepOnly : (parts.leaderboard || []);
+      const lbLines = lbToggle?.checked ? lbSource : [];
       const raw: string[] = [];
       const pre = prefixToggle?.checked ? clean(prefixInput?.value || '') : '';
       const post = postfixToggle?.checked ? clean(postfixInput?.value || '') : '';
@@ -286,7 +292,7 @@ const bankItems = parts.bankItems || [];
       });
     };
 
-    [daysEl, prefixToggle, recapToggle, bankToggle, liqToggle, lbToggle, postfixToggle, ...exclCheckboxes].forEach(el => {
+    [daysEl, prefixToggle, recapToggle, quotesToggle, bankToggle, liqToggle, lbToggle, postfixToggle, ...exclCheckboxes].forEach(el => {
       el?.addEventListener('change', render);
     });
     [prefixInput, postfixInput, liqDaysEl].forEach(el => {
