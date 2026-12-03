@@ -115,7 +115,7 @@ func formatRecapLua(recap recapResponse) string {
 		b.WriteString(",\n")
 		sep := c.Separator
 		if sep == "" {
-			sep = "----------------------------------------"
+			sep = "--- === ---"
 		}
 		b.WriteString("    separator = " + luaQuote(sep) + ",\n")
 		b.WriteString("    recap = {\n")

@@ -1,6 +1,7 @@
 local G = HelpingHandGuild
 
-local frame, searchBox, scrollFrame, scrollChild, emptyText, footerText
+local frame, searchBox, scrollFrame, scrollChild, emptyText, footerText, launcherIcon
+local selectTab
 local tabButtons = {}
 local activeTab = "bank"
 local searchQuery = ""
@@ -10,6 +11,7 @@ local TABS = {
     { id = "bank", label = "Bank" },
     { id = "crafters", label = "Crafters" },
     { id = "members", label = "Members" },
+    { id = "activity", label = "Activity" },
     { id = "guild", label = "Guild" },
 }
 
@@ -368,6 +370,60 @@ local function openMacroCopyBox(title, body)
     copyEditBox:HighlightText()
 end
 
+local function renderActivity(q)
+    local feed = G.Data().activity or {}
+    local shown = 0
+    local y = 0
+    for _, ev in ipairs(feed) do
+        local isThanks = ev.kind == "thanks"
+        local title = isThanks
+            and (tostring(ev.actor or "Member") .. " -> " .. tostring(ev.target or "Guild"))
+            or (tostring(ev.actor or "Member") .. " donated")
+        local detail = tostring(ev.summary or "")
+        local hay = (title .. " " .. detail .. " " .. tostring(ev.kind or "")):lower()
+        if q == "" or hay:find(q, 1, true) then
+            shown = shown + 1
+            local row = acquireRow(shown, 28)
+            row:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, -y)
+            y = y + 28
+
+            row.left:SetPoint("LEFT", row, "LEFT", 8, 0)
+            row.left:SetWidth(185)
+            if isThanks then
+                row.left:SetTextColor(1.0, 0.88, 0.55)
+            else
+                row.left:SetTextColor(0.29, 0.85, 0.29)
+            end
+            row.left:SetText(title)
+
+            row.mid:ClearAllPoints()
+            row.mid:SetPoint("LEFT", row, "LEFT", 198, 0)
+            row.mid:SetWidth(215)
+            row.mid:SetText(detail)
+
+            row.right:SetTextColor(0.68, 0.66, 0.60)
+            row.right:SetText(G.FormatAge(ev.ageDays or 0))
+
+            local captured = ev
+            local capTitle = title
+            row:SetScript("OnEnter", function(self)
+                showTooltip(self, function(tip)
+                    tip:AddLine(capTitle, isThanks and 1.0 or 0.29, isThanks and 0.88 or 0.85, isThanks and 0.55 or 0.29)
+                    tip:AddLine(isThanks and "Guild Thank-You" or "Bank Donation", 0.72, 0.70, 0.64)
+                    tip:AddLine(" ")
+                    tip:AddLine(tostring(captured.summary or ""), 0.95, 0.94, 0.90, true)
+                    if type(captured.ageDays) == "number" then
+                        tip:AddLine(" ")
+                        tip:AddLine("Recorded " .. (captured.ageDays == 0 and "today" or (captured.ageDays .. "d ago")), 0.62, 0.60, 0.55)
+                    end
+                end)
+            end)
+            row:SetScript("OnLeave", hideTooltip)
+        end
+    end
+    return shown, y, "No recent guild activity synced yet."
+end
+
 local function renderGuild(q)
     local d = G.Data()
     local shown = 0
@@ -402,6 +458,39 @@ local function renderGuild(q)
         row:SetScript("OnLeave", hideTooltip)
         if onClickFn then
             row:SetScript("OnClick", onClickFn)
+        end
+    end
+
+    if type(d.summary) == "table" then
+        local s = d.summary
+        local parts = {}
+        if s.bankGold and s.bankGold ~= "" then parts[#parts + 1] = "Gold: " .. s.bankGold end
+        if s.bankValue and s.bankValue ~= "" then parts[#parts + 1] = "Items: " .. s.bankValue end
+        parts[#parts + 1] = tostring(s.uniqueItems or 0) .. " unique items"
+        if (s.liquidationCount or 0) > 0 then
+            parts[#parts + 1] = tostring(s.liquidationCount) .. " items over " .. tostring(s.liquidationDays or 7) .. "d (liquidation eligible)"
+        end
+        addEntry("Guild Bank Treasury", tostring(s.uniqueItems or 0) .. " items", table.concat(parts, "\n"), function()
+            selectTab("bank")
+        end, "Click to browse the Bank tab")
+    end
+
+    if type(d.members) == "table" and #d.members > 0 then
+        local topLines = {}
+        local seen = {}
+        for _, m in ipairs(d.members) do
+            local key = G.Norm((m.main and m.main ~= "") and m.main or m.name)
+            if key ~= "" and not seen[key] and (m.rep or 0) > 0 then
+                seen[key] = true
+                local label = (m.main and m.main ~= "") and m.main or m.name
+                topLines[#topLines + 1] = "#" .. (#topLines + 1) .. " " .. label .. " — " .. (m.standing or "Neutral") .. " (" .. tostring(m.rep) .. " pts)"
+                if #topLines >= 5 then break end
+            end
+        end
+        if #topLines > 0 then
+            addEntry("Guild Reputation Leaderboard", "Top " .. #topLines, table.concat(topLines, "\n"), function()
+                selectTab("members")
+            end, "Click to view all Members")
         end
     end
 
@@ -440,6 +529,8 @@ local function refreshList()
         shown, height, emptyMsg = renderCrafters(q)
     elseif activeTab == "members" then
         shown, height, emptyMsg = renderMembers(q)
+    elseif activeTab == "activity" then
+        shown, height, emptyMsg = renderActivity(q)
     else
         shown, height, emptyMsg = renderGuild(q)
     end
@@ -460,7 +551,7 @@ local function refreshList()
     footerText:SetText(guildLabel .. "  ·  " .. countText)
 end
 
-local function selectTab(id)
+selectTab = function(id)
     activeTab = id
     for idx, t in ipairs(TABS) do
         local btn = tabButtons[idx]
@@ -616,10 +707,82 @@ local function buildWindow()
     selectTab("bank")
 end
 
+function G.InitLauncherIcon()
+    if launcherIcon or not CreateFrame or not UIParent then return end
+    G.Init()
+    launcherIcon = CreateFrame("Button", "HelpingHandGuildLauncherIcon", UIParent, "BackdropTemplate")
+    launcherIcon:SetSize(44, 44)
+    launcherIcon:SetFrameStrata("MEDIUM")
+    launcherIcon:SetClampedToScreen(true)
+    launcherIcon:SetMovable(true)
+    launcherIcon:EnableMouse(true)
+    launcherIcon:RegisterForDrag("LeftButton")
+    launcherIcon:RegisterForClicks("LeftButtonUp")
+
+    local pos = type(HelpingHandGuildDB) == "table" and HelpingHandGuildDB.iconPos or nil
+    if type(pos) == "table" and pos.point and pos.x and pos.y then
+        launcherIcon:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x, pos.y)
+    else
+        launcherIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -272, -140)
+    end
+
+    launcherIcon:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2})
+    launcherIcon:SetBackdropColor(0.06, 0.07, 0.09, 0.92)
+    launcherIcon:SetBackdropBorderColor(0.78, 0.64, 0.37, 1)
+
+    local top = launcherIcon:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    top:SetPoint("TOP", launcherIcon, "TOP", 0, -5)
+    top:SetTextColor(0.86, 0.78, 0.58)
+    top:SetText("HH")
+
+    local bot = launcherIcon:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bot:SetPoint("BOTTOM", launcherIcon, "BOTTOM", 0, 5)
+    bot:SetTextColor(0.62, 0.86, 1.0)
+    bot:SetText("Guild")
+
+    local dragged = false
+    launcherIcon:SetScript("OnDragStart", function(self)
+        dragged = true
+        self:StartMoving()
+    end)
+    launcherIcon:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, relPoint, x, y = self:GetPoint()
+        G.Init()
+        HelpingHandGuildDB.iconPos = { point = point, relPoint = relPoint, x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+    end)
+    launcherIcon:SetScript("OnClick", function()
+        if dragged then dragged = false return end
+        G.Toggle()
+    end)
+    launcherIcon:SetScript("OnEnter", function(self)
+        showTooltip(self, function(tip)
+            local d = G.Data()
+            tip:AddLine(d.guildName or "Helping Hand Guild", 0.93, 0.86, 0.67)
+            local bankCount = type(d.bank) == "table" and #d.bank or 0
+            local memberCount = type(d.members) == "table" and #d.members or 0
+            local recipeCount = type(d.recipes) == "table" and #d.recipes or 0
+            tip:AddLine(bankCount .. " bank items · " .. recipeCount .. " recipes · " .. memberCount .. " members", 0.85, 0.84, 0.80)
+            tip:AddLine("Left-click: Open Guild Hall (/hhg) · Drag: Move", 0.62, 0.58, 0.50)
+        end)
+    end)
+    launcherIcon:SetScript("OnLeave", hideTooltip)
+end
+
 function G.Toggle(msg)
     G.Init()
     local arg = type(msg) == "string" and msg:lower():match("^%s*(%S+)") or ""
-    if arg == "bank" or arg == "crafters" or arg == "members" or arg == "guild" then
+    if arg == "icon" then
+        G.InitLauncherIcon()
+        if launcherIcon then
+            launcherIcon:ClearAllPoints()
+            launcherIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -272, -140)
+            launcherIcon:Show()
+            HelpingHandGuildDB.iconPos = nil
+        end
+        return
+    end
+    if arg == "bank" or arg == "crafters" or arg == "members" or arg == "activity" or arg == "guild" then
         buildWindow()
         frame:Show()
         selectTab(arg)

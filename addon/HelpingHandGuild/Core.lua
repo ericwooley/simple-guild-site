@@ -180,5 +180,6 @@ if boot then
     boot:RegisterEvent("PLAYER_LOGIN")
     boot:SetScript("OnEvent", function()
         G.Init()
+        if G.InitLauncherIcon then G.InitLauncherIcon() end
     end)
 end

@@ -70,13 +70,32 @@ type guildAddonMacro struct {
 	Body  string `json:"body"`
 }
 
+type guildAddonSummary struct {
+	BankGold         string `json:"bankGold"`
+	BankValue        string `json:"bankValue"`
+	UniqueItems      int    `json:"uniqueItems"`
+	LiquidationDays  int    `json:"liquidationDays"`
+	LiquidationCount int    `json:"liquidationCount"`
+	MemberCount      int    `json:"memberCount"`
+}
+
+type guildAddonActivity struct {
+	Kind    string `json:"kind"`
+	Actor   string `json:"actor"`
+	Target  string `json:"target"`
+	Summary string `json:"summary"`
+	AgeDays int    `json:"ageDays"`
+}
+
 type guildAddonDataResponse struct {
 	OK           bool                    `json:"ok"`
 	UpdatedAt    int64                   `json:"updatedAt"`
 	GuildName    string                  `json:"guildName"`
+	Summary      *guildAddonSummary      `json:"summary,omitempty"`
 	Bank         []guildAddonBankItem    `json:"bank"`
 	Recipes      []guildAddonRecipe      `json:"recipes"`
 	Members      []guildAddonMember      `json:"members"`
+	Activity     []guildAddonActivity    `json:"activity,omitempty"`
 	FrontMessage *guildAddonFrontMessage `json:"frontMessage"`
 	News         []guildAddonNews        `json:"news"`
 	Macros       []guildAddonMacro       `json:"macros"`
@@ -97,6 +116,12 @@ func formatGuildAddonLua(d guildAddonDataResponse) string {
 	b.WriteString("HelpingHandGuild_Data = {\n")
 	b.WriteString(fmt.Sprintf("  updatedAt = %d,\n", d.UpdatedAt))
 	b.WriteString(fmt.Sprintf("  guildName = %s,\n", luaQuote(d.GuildName)))
+
+	if d.Summary != nil {
+		s := d.Summary
+		b.WriteString(fmt.Sprintf("  summary = { bankGold = %s, bankValue = %s, uniqueItems = %d, liquidationDays = %d, liquidationCount = %d, memberCount = %d },\n",
+			luaQuote(s.BankGold), luaQuote(s.BankValue), s.UniqueItems, s.LiquidationDays, s.LiquidationCount, s.MemberCount))
+	}
 
 	b.WriteString("  bank = {\n")
 	for _, it := range d.Bank {
@@ -127,6 +152,13 @@ func formatGuildAddonLua(d guildAddonDataResponse) string {
 			b.WriteString(luaQuote(t) + ", ")
 		}
 		b.WriteString("} },\n")
+	}
+	b.WriteString("  },\n")
+
+	b.WriteString("  activity = {\n")
+	for _, a := range d.Activity {
+		b.WriteString(fmt.Sprintf("    { kind = %s, actor = %s, target = %s, summary = %s, ageDays = %d },\n",
+			luaQuote(a.Kind), luaQuote(a.Actor), luaQuote(a.Target), luaQuote(a.Summary), a.AgeDays))
 	}
 	b.WriteString("  },\n")
 

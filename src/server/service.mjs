@@ -1154,7 +1154,7 @@ export async function getGuildRecapData(request) {
     composer: {
       prefix: prefixMessage ? [prefixMessage.replace(/\s+/g, ' ').trim().slice(0, 240)] : [],
       postfix: postfixMessage ? [postfixMessage.replace(/\s+/g, ' ').trim().slice(0, 240)] : [],
-      separator: '----------------------------------------',
+      separator: '--- === ---',
       recap: parts.byDays,
       bank: parts.bankTreasury,
       liquidation: parts.liquidation,
@@ -1303,13 +1303,59 @@ export async function getGuildAddonData(request) {
     text: stripHtmlText(n.html || ''),
   }));
 
+  const rs = data.recapSettings ?? DEFAULT_RECAP_SETTINGS();
+  const excludedSet = new Set((rs.liquidationExcludedItemIds ?? []).map(Number));
+  const liqDays = rs.liquidationDays || 7;
+  const liquidationCount = bank.filter(it => typeof it.ageDays === 'number' && it.ageDays >= liqDays && !excludedSet.has(it.itemId)).length;
+  const ba = data.bankAnalytics ?? null;
+  const summary = {
+    bankGold: ba?.totalBankMoneyCopper > 0 ? formatCopper(ba.totalBankMoneyCopper) : '',
+    bankValue: ba?.totalItemValueCopper > 0 ? formatCopper(ba.totalItemValueCopper) : '',
+    uniqueItems: bank.length,
+    liquidationDays: liqDays,
+    liquidationCount,
+    memberCount: members.length,
+  };
+  const activity = (data.activityFeed ?? []).slice(0, 40).map(ev => {
+    const tsMs = Date.parse(ev.createdAt || '');
+    const ageDays = Number.isNaN(tsMs) ? 0 : Math.max(0, Math.floor((nowMs - tsMs) / 86400000));
+    if (ev.type === 'commendation') {
+      const recipients = (ev.recipients?.length ? ev.recipients : [{ characterName: ev.characterName }])
+        .map(r => r.characterName)
+        .filter(Boolean)
+        .join(', ');
+      return {
+        kind: 'thanks',
+        actor: String(ev.authorName || ''),
+        target: recipients || 'Guild',
+        summary: String(ev.message || '').replace(/\s+/g, ' ').trim(),
+        ageDays,
+      };
+    }
+    const items = Array.isArray(ev.items) ? ev.items : [];
+    const itemDesc = items.slice(0, 3).map(i => `${i.name}${i.count > 1 ? ` x${i.count}` : ''}`).join(', ');
+    const more = items.length > 3 ? ` (+${items.length - 3} more)` : '';
+    const val = Number(ev.totalVendorCopper ?? ev.moneyCopper ?? 0) || 0;
+    const valStr = val > 0 ? formatCopper(val) : '';
+    const detail = itemDesc ? `${itemDesc}${more}${valStr ? ` (${valStr})` : ''}` : (valStr || 'Bank donation');
+    return {
+      kind: 'donation',
+      actor: String(ev.actorName || ''),
+      target: '',
+      summary: detail,
+      ageDays,
+    };
+  });
+
   return {
     ok: true,
     updatedAt: Math.floor(nowMs / 1000),
     guildName,
+    summary,
     bank,
     recipes,
     members,
+    activity,
     frontMessage,
     news,
     macros,

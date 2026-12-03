@@ -470,6 +470,9 @@ local function renderTab(name)
             local lines = buildComposedLines()
             if #lines > 0 then
                 local formatted = {}
+                if not comp then
+                    table.insert(formatted, "|cffffc040(Update desktop app & Sync Now to enable checkboxes; showing full post)|r")
+                end
                 for _, line in ipairs(lines) do
                     table.insert(formatted, "|cff40ff40/g|r " .. tostring(line))
                 end
