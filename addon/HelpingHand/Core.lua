@@ -104,6 +104,12 @@ local function ensureNativeBankRecord()
         HelpingHandDB.nativeBanks[guildName][id.name] = rec
     end
     rec.realm = id.realm
+    if GetMoney then
+        local m = H.Call(GetMoney)
+        if type(m) == "number" and m >= 0 and math.floor(m) == m then
+            rec.moneyCopper = m
+        end
+    end
     return rec
 end
 
@@ -412,7 +418,7 @@ if events then
         "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
         "PLAYERBANKSLOTS_CHANGED", "MAIL_SHOW", "MAIL_INBOX_UPDATE",
         "TRADE_SHOW", "TRADE_TARGET_ITEM_CHANGED", "TRADE_MONEY_CHANGED",
-        "TRADE_ACCEPT_UPDATE", "TRADE_CLOSED", "UI_INFO_MESSAGE", "PLAYER_LOGOUT"
+        "TRADE_ACCEPT_UPDATE", "TRADE_CLOSED", "UI_INFO_MESSAGE", "PLAYER_MONEY", "PLAYER_LOGOUT"
     }) do
         pcall(events.RegisterEvent, events, ev)
     end
@@ -422,8 +428,11 @@ if events then
             installMailHooks()
             if H.InitStatusIcon then pcall(H.InitStatusIcon) end
         elseif event == "PLAYER_ENTERING_WORLD" or event == "GUILD_ROSTER_UPDATE" then
+            ensureNativeBankRecord()
             if H.InitStatusIcon then pcall(H.InitStatusIcon) end
             notifyStatusUI()
+        elseif event == "PLAYER_MONEY" then
+            ensureNativeBankRecord()
         elseif event == "BAG_UPDATE_DELAYED" then
             H.ScanOwnBags()
             if bankFrameOpen then H.ScanOwnBank() end

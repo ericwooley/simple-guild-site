@@ -81,8 +81,20 @@ function H.ReadGuildBankLog(tab)
     H.needsReload = true
 end
 
+local function captureGuildBankMoney()
+    if not open or type(GetGuildBankMoney) ~= "function" then return end
+    local cache = currentGuild()
+    if not cache then return end
+    local money = H.Call(GetGuildBankMoney)
+    if type(money) == "number" and money >= 0 and math.floor(money) == money then
+        cache.moneyCopper = money
+        H.needsReload = true
+    end
+end
+
 function H.QueryGuildBank()
     if not open then return end
+    captureGuildBankMoney()
     local tabs = H.Call(GetNumGuildBankTabs) or 0
     for tab = 1, math.min(tabs, 8) do
         local _, _, viewable = H.Call(GetGuildBankTabInfo, tab)
@@ -100,10 +112,15 @@ function H.GuildBankExport()
     if not cache then return {}, nil end
     local tabs, logs = {}, {}
     local count = H.Call(GetNumGuildBankTabs) or 0
+    local vaultMoney = type(cache.moneyCopper) == "number" and cache.moneyCopper >= 0 and math.floor(cache.moneyCopper) == cache.moneyCopper and cache.moneyCopper or nil
     for tab = 1, math.min(count, 8) do
         local _, _, viewable = H.Call(GetGuildBankTabInfo, tab)
         if viewable == true then
-            if cache.tabs[tab] then tabs[#tabs + 1] = cache.tabs[tab] end
+            if cache.tabs[tab] then
+                -- Attach guild bank vault gold to the first exported tab only so multi-tab guilds never double-count.
+                cache.tabs[tab].moneyCopper = (#tabs == 0) and vaultMoney or nil
+                tabs[#tabs + 1] = cache.tabs[tab]
+            end
             if cache.logs[tab] then logs[#logs + 1] = cache.logs[tab] end
         end
     end
@@ -114,6 +131,7 @@ local frame = CreateFrame and CreateFrame("Frame")
 if frame then
     for _, event in ipairs({"GUILDBANKFRAME_OPENED", "GUILDBANKFRAME_CLOSED",
         "GUILDBANKBAGSLOTS_CHANGED", "GUILDBANKLOG_UPDATE", "GUILDBANK_UPDATE_TABS",
+        "GUILDBANK_UPDATE_MONEY",
         "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE"}) do
         pcall(frame.RegisterEvent, frame, event)
     end
@@ -125,6 +143,7 @@ if frame then
         if event == "GUILDBANKFRAME_OPENED" then
             open = true
             pendingTabs, pendingLogs = {}, {}
+            captureGuildBankMoney()
             if C_Timer and C_Timer.After then
                 C_Timer.After(0.5, H.QueryGuildBank)
             else
@@ -132,10 +151,13 @@ if frame then
             end
         elseif event == "GUILDBANK_UPDATE_TABS" then
             H.QueryGuildBank()
+        elseif event == "GUILDBANK_UPDATE_MONEY" then
+            captureGuildBankMoney()
         elseif event == "GUILDBANKFRAME_CLOSED" then
             open = false
             pendingTabs, pendingLogs = {}, {}
         elseif event == "GUILDBANKBAGSLOTS_CHANGED" then
+            captureGuildBankMoney()
             H.ReadGuildBankTab(tab or H.Call(GetCurrentGuildBankTab))
         elseif event == "GUILDBANKLOG_UPDATE" then
             if type(tab) == "number" then
