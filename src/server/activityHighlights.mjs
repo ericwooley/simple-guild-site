@@ -450,3 +450,62 @@ export function buildGuildLeaderboardMessages(roster, {
 
   return packGuildChatMessages(segments, { maxLen });
 }
+
+export function buildCombinedGuildUpdateMessages({
+  activityFeed = [],
+  roster = [],
+  guildName = 'Band of the Helping Hand',
+  days = 7,
+  label = null,
+  nowMs = Date.now(),
+  formatCopper = (v) => `${Number(v || 0)}c`,
+  maxLen = 250,
+  prefixMessage = '',
+  postfixMessage = '',
+  bank = [],
+  bankAnalytics = null,
+  separator = '--- === ---',
+} = {}) {
+  const cleanPrefix = String(prefixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+  const cleanPostfix = String(postfixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+  const cleanSep = String(separator || '--- === ---').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+
+  const stripPrefixAndPart = (lines) =>
+    (lines || [])
+      .map(l => String(l || '').replace(/^\/g\s+/i, '').replace(/^\(\d+\/\d+\)\s*/, '').trim())
+      .filter(Boolean);
+
+  const recapBody = stripPrefixAndPart(
+    buildGuildChatHighlights(activityFeed, {
+      guildName,
+      days,
+      label,
+      nowMs,
+      formatCopper,
+      maxLen,
+      bank,
+      bankAnalytics,
+    })
+  );
+  const leaderboardBody = stripPrefixAndPart(
+    buildGuildLeaderboardMessages(roster, {
+      guildName,
+      formatCopper,
+      maxLen,
+    })
+  );
+
+  const rawLines = [];
+  if (cleanPrefix) rawLines.push(cleanPrefix.slice(0, 240));
+  rawLines.push(...recapBody);
+  if (recapBody.length && leaderboardBody.length && cleanSep) {
+    rawLines.push(cleanSep.slice(0, 240));
+  }
+  rawLines.push(...leaderboardBody);
+  if (cleanPostfix) rawLines.push(cleanPostfix.slice(0, 240));
+
+  return rawLines.map(line => {
+    const full = `/g ${line}`;
+    return full.length <= 255 ? full : `${full.slice(0, 252)}...`;
+  });
+}

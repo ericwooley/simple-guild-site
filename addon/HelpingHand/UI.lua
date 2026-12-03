@@ -10,6 +10,7 @@ local TABS = {
 }
 
 local POST_ROWS = {
+    { key = "full", label = "Full Update (7d + Leaderboard)", cmd = "/hh update" },
     { key = "1", label = "24-hour Guild Recap", cmd = "/hh recap 24h" },
     { key = "7", label = "7-day Guild Recap", cmd = "/hh recap 7d" },
     { key = "30", label = "30-day Guild Recap", cmd = "/hh recap 30d" },
@@ -44,6 +45,8 @@ local function normalizeRecapKey(period)
         return "0"
     elseif p == "leaderboard" or p == "lb" or p == "ranks" or p == "top" then
         return "leaderboard"
+    elseif p == "full" or p == "update" or p == "both" or p == "combined" then
+        return "full"
     end
     return "7"
 end
@@ -53,6 +56,7 @@ local function recapLabel(key)
     if key == "30" then return "30d" end
     if key == "0" then return "All-time" end
     if key == "leaderboard" then return "Leaderboard" end
+    if key == "full" then return "Full Update" end
     return "7d"
 end
 
@@ -404,7 +408,7 @@ end
 local function buildWindow()
     if window then return end
     local f = CreateFrame("Frame", "HelpingHandWindow", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(480, 340)
+    f:SetSize(480, 368)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -461,6 +465,11 @@ function H.Toggle(msg)
         cmd, arg = msg:match("^%s*(%S+)%s*(.*)$")
     end
     if cmd then cmd = cmd:lower() end
+    if cmd == "update" or cmd == "full" then
+        local previewOnly = type(arg) == "string" and (arg:lower():find("preview", 1, true) ~= nil or arg:lower():find("test", 1, true) ~= nil)
+        H.PostRecap("full", previewOnly)
+        return
+    end
     if cmd == "leaderboard" or cmd == "lb" then
         local previewOnly = type(arg) == "string" and (arg:lower():find("preview", 1, true) ~= nil or arg:lower():find("test", 1, true) ~= nil)
         H.PostRecap("leaderboard", previewOnly)

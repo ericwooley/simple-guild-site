@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildActivityHighlights, buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug, tokenizePlugText } from '../src/server/activityHighlights.mjs';
+import { buildActivityHighlights, buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug, tokenizePlugText } from '../src/server/activityHighlights.mjs';
 import { reconcileNewGuildBankEntries } from '../src/server/guildBankHistory.mjs';
 
 test('sanitizeProfilePlug normalizes whitespace and enforces 160-char cap', () => {
@@ -191,4 +191,37 @@ test('reconcileNewGuildBankEntries deduplicates overlapping captures across hour
   // Exact rescan with no new entries returns empty
   const none = reconcileNewGuildBankEntries(prevObs, prevEntries, nextObs, prevEntries);
   assert.equal(none.length, 0);
+});
+
+test('buildCombinedGuildUpdateMessages wraps recap + separator + leaderboard with prefix and postfix', () => {
+  const now = Date.parse('2026-12-02T20:00:00Z');
+  const feed = [{
+    kind: 'commendation',
+    authorName: 'Traveler',
+    recipients: [{ characterName: 'Eowyn' }],
+    message: 'Thanks for the help!',
+    createdAt: new Date(now - 3600 * 1000).toISOString(),
+  }];
+  const roster = [
+    { id: '1', name: 'Omaron', primaryCharacter: null, reputationCount: 285, reputation: { label: 'Exalted' }, commendationCount: 1, helpingPoints: 15, donatedCopper: 1350000 },
+  ];
+  const messages = buildCombinedGuildUpdateMessages({
+    activityFeed: feed,
+    roster,
+    days: 7,
+    nowMs: now,
+    prefixMessage: 'Guild Update!',
+    postfixMessage: 'Check bandofthehelpinghand.com!',
+    formatCopper: (c) => `${Math.floor(c / 10000)}g`,
+  });
+  assert.equal(messages[0], '/g Guild Update!');
+  assert.ok(messages.includes('/g --- === ---'), 'Should include visual separator between recap and leaderboard');
+  assert.equal(messages[messages.length - 1], '/g Check bandofthehelpinghand.com!');
+  const sepIdx = messages.indexOf('/g --- === ---');
+  assert.ok(messages.slice(1, sepIdx).join(' ').includes('[7d Recap]'));
+  assert.ok(messages.slice(sepIdx + 1, -1).join(' ').includes('[Guild Leaderboard]'));
+  for (const msg of messages) {
+    assert.ok(!msg.includes('|'));
+    assert.ok(msg.length <= 255);
+  }
 });

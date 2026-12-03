@@ -24,7 +24,7 @@ import { sanitizeNewsHtml, stripHtmlText } from './sanitizeHtml.mjs';
 import { fetchForeverAhSnapshot, formatCopper, importBankTransactions, loadAhPriceMap, lookupMissingVendorPrices, prefetchVendorPrices, refreshGuildTransactionPrices, resolveGuildAhContext, saveFetchedCatalogItems } from './itemPrices.mjs';
 import { buildShortFeedbackUrl, getOrCreateFeedbackShortUrl, loadCachedFeedbackShortUrls, renderMacroTemplate } from './feedbackLinks.mjs';
 import { rollupDonationTransactions } from './activityRollup.mjs';
-import { buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug } from './activityHighlights.mjs';
+import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug } from './activityHighlights.mjs';
 import { buildBankAnalytics } from './bankAnalytics.mjs';
 const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,recapSettings:{prefix:'',postfix:''},news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
@@ -1103,6 +1103,7 @@ export async function getGuildRecapData(request) {
       '30': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 30, formatCopper, prefixMessage, postfixMessage, bank, bankAnalytics })),
       '0': stripSlashG(buildGuildChatHighlights(data.activityFeed, { guildName, days: 0, formatCopper, prefixMessage, postfixMessage, bank, bankAnalytics })),
       'leaderboard': stripSlashG(buildGuildLeaderboardMessages(data.roster, { guildName, formatCopper })),
+      'full': stripSlashG(buildCombinedGuildUpdateMessages({ activityFeed: data.activityFeed, roster: data.roster, guildName, days: 7, formatCopper, prefixMessage, postfixMessage, bank, bankAnalytics })),
     },
   };
 }

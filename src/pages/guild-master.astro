@@ -10,7 +10,7 @@ import Pagination from '../components/Pagination.astro';
 import { getPortalData } from '../server/service.mjs';
 import { stripHtmlText } from '../server/sanitizeHtml.mjs';
 import { rankQualityClass } from '../server/rarity.mjs';
-import { buildGuildChatHighlights, buildGuildLeaderboardMessages } from '../server/activityHighlights.mjs';
+import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 import { DEFAULT_REVIEW_MACRO_TEMPLATE, DEFAULT_REVIEW_MACRO_TITLE } from '../server/feedbackLinks.mjs';
 const {account, guild, characters, roster, bank, bankAnalytics, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage, recapSettings} = await getPortalData(Astro.request);
@@ -20,13 +20,14 @@ const guildDisplayName = guild?.name || 'Band of the Helping Hand';
 const recapPrefix = recapSettings?.prefix || '';
 const recapPostfix = recapSettings?.postfix || '';
 const highlightPresets = isGuildMaster ? [
+  { key: 'full', label: 'Full update (7d + Leaderboard)', messages: buildCombinedGuildUpdateMessages({ activityFeed, roster, guildName: guildDisplayName, days: 7, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
   { key: '1', label: 'Last 24 hours', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 1, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
   { key: '7', label: 'Last 7 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 7, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
   { key: '30', label: 'Last 30 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 30, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
   { key: '0', label: 'All time', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 0, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
   { key: 'leaderboard', label: 'Leaderboard', messages: buildGuildLeaderboardMessages(roster, { guildName: guildDisplayName, formatCopper }) },
 ] : [];
-const defaultHighlight = highlightPresets.find(p => p.key === '7') ?? highlightPresets[0] ?? null;
+const defaultHighlight = highlightPresets.find(p => p.key === 'full') ?? highlightPresets[0] ?? null;
 const bankNamesText = designatedBanks.map(b => b.name).join('\n');
 const newsPageSize = 10;
 const newsTotalPages = Math.max(1, Math.ceil(news.length / newsPageSize));
