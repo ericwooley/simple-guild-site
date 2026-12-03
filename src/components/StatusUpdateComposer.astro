@@ -1,0 +1,197 @@
+---
+import ActionForm from './ActionForm.astro';
+
+interface Props {
+  settings: {
+    prefix: string;
+    postfix: string;
+    days: number;
+    includePrefix: boolean;
+    includeRecap: boolean;
+    includeBank: boolean;
+    includeLeaderboard: boolean;
+    includePostfix: boolean;
+  };
+  parts: {
+    byDays: Record<string, { recapOnly: string[]; recapWithBank: string[] }>;
+    bankOnly: string[];
+    leaderboard: string[];
+  };
+  initialMessages: string[];
+}
+const { settings, parts, initialMessages } = Astro.props;
+---
+<div class="status-composer" data-status-composer data-parts={JSON.stringify(parts)}>
+  <ActionForm action="save-recap-settings" label="Save for /hh update" values={{ configSubmitted: '1' }} class="stacked-form">
+    <div class="status-composer-controls">
+      <label class="status-timeline-field">Timeline
+        <select name="days" data-sc-days>
+          <option value="1" selected={settings.days === 1}>Last 24 hours</option>
+          <option value="7" selected={settings.days === 7}>Last 7 days</option>
+          <option value="30" selected={settings.days === 30}>Last 30 days</option>
+          <option value="0" selected={settings.days === 0}>All time</option>
+        </select>
+      </label>
+      <div class="status-include-checks" role="group" aria-label="Include in status update">
+        <label class="check-label"><input type="checkbox" name="includePrefix" value="1" checked={settings.includePrefix} data-sc-prefix-toggle /> Prefix</label>
+        <label class="check-label"><input type="checkbox" name="includeRecap" value="1" checked={settings.includeRecap} data-sc-recap /> Activity recap</label>
+        <label class="check-label"><input type="checkbox" name="includeBank" value="1" checked={settings.includeBank} data-sc-bank /> Bank &amp; 7d+ gear</label>
+        <label class="check-label"><input type="checkbox" name="includeLeaderboard" value="1" checked={settings.includeLeaderboard} data-sc-leaderboard /> Leaderboard</label>
+        <label class="check-label"><input type="checkbox" name="includePostfix" value="1" checked={settings.includePostfix} data-sc-postfix-toggle /> Postfix</label>
+      </div>
+    </div>
+    <div class="status-affix-grid">
+      <label>Prefix message
+        <input name="prefix" type="text" maxlength="240" value={settings.prefix} placeholder="e.g., Guild Update! Thanks everyone for making Band of the Helping Hand a kinder place:" data-sc-prefix-input />
+      </label>
+      <label>Postfix message
+        <input name="postfix" type="text" maxlength="240" value={settings.postfix} placeholder="e.g., Check bandofthehelpinghand.com to browse bank gear, find crafters, or thank guildmates!" data-sc-postfix-input />
+      </label>
+    </div>
+  </ActionForm>
+
+  <div class="status-preview-wrap">
+    <div class="highlights-toolbar">
+      <strong>Preview for WoW /g chat</strong>
+      <span class="roster-meta" data-sc-summary>{initialMessages.length} {initialMessages.length === 1 ? 'message' : 'messages'} (≤ 255 chars each)</span>
+    </div>
+    <div class="macro-list" data-sc-list>
+      {initialMessages.map((msg, idx) => (
+        <article class="macro-item">
+          <div class="macro-item-header">
+            <strong>{initialMessages.length > 1 ? `Guild chat part ${idx + 1} of ${initialMessages.length}` : 'Guild chat update'}</strong>
+            <div class="row-actions">
+              <span class="roster-meta">{msg.length} / 255</span>
+              <button type="button" class="btn-subtle" data-copy-text={msg}>Copy</button>
+            </div>
+          </div>
+          <pre class="macro-code">{msg}</pre>
+        </article>
+      ))}
+    </div>
+  </div>
+</div>
+
+<script>
+  (() => {
+    const root = document.querySelector<HTMLElement>('[data-status-composer]');
+    if (!root) return;
+    let parts: {
+      byDays: Record<string, { recapOnly: string[]; recapWithBank: string[] }>;
+      bankOnly: string[];
+      leaderboard: string[];
+    };
+    try {
+      parts = JSON.parse(root.dataset.parts || '{}');
+    } catch {
+      return;
+    }
+
+    const daysEl = root.querySelector<HTMLSelectElement>('[data-sc-days]');
+    const prefixToggle = root.querySelector<HTMLInputElement>('[data-sc-prefix-toggle]');
+    const recapToggle = root.querySelector<HTMLInputElement>('[data-sc-recap]');
+    const bankToggle = root.querySelector<HTMLInputElement>('[data-sc-bank]');
+    const lbToggle = root.querySelector<HTMLInputElement>('[data-sc-leaderboard]');
+    const postfixToggle = root.querySelector<HTMLInputElement>('[data-sc-postfix-toggle]');
+    const prefixInput = root.querySelector<HTMLInputElement>('[data-sc-prefix-input]');
+    const postfixInput = root.querySelector<HTMLInputElement>('[data-sc-postfix-input]');
+    const listEl = root.querySelector<HTMLElement>('[data-sc-list]');
+    const summaryEl = root.querySelector<HTMLElement>('[data-sc-summary]');
+
+    const clean = (s: string) => s.replace(/\|/g, '/').replace(/\s+/g, ' ').trim().slice(0, 240);
+
+    const buildLines = () => {
+      const daysKey = daysEl?.value || '7';
+      const bucket = parts.byDays?.[daysKey] || { recapOnly: [], recapWithBank: [] };
+      const incPrefix = Boolean(prefixToggle?.checked);
+      const incRecap = Boolean(recapToggle?.checked);
+      const incBank = Boolean(bankToggle?.checked);
+      const incLb = Boolean(lbToggle?.checked);
+      const incPostfix = Boolean(postfixToggle?.checked);
+
+      let mainLines: string[] = [];
+      if (incRecap && incBank) mainLines = bucket.recapWithBank || [];
+      else if (incRecap) mainLines = bucket.recapOnly || [];
+      else if (incBank) mainLines = parts.bankOnly || [];
+
+      const lbLines = incLb ? (parts.leaderboard || []) : [];
+      const raw: string[] = [];
+      const pre = incPrefix ? clean(prefixInput?.value || '') : '';
+      const post = incPostfix ? clean(postfixInput?.value || '') : '';
+
+      if (pre) raw.push(pre);
+      raw.push(...mainLines);
+      if (mainLines.length && lbLines.length) raw.push('--- === ---');
+      raw.push(...lbLines);
+      if (post) raw.push(post);
+
+      return raw.map(line => {
+        const full = `/g ${line}`;
+        return full.length <= 255 ? full : `${full.slice(0, 252)}...`;
+      });
+    };
+
+    const render = () => {
+      if (!listEl) return;
+      const lines = buildLines();
+      if (summaryEl) {
+        summaryEl.textContent = `${lines.length} ${lines.length === 1 ? 'message' : 'messages'} (≤ 255 chars each)`;
+      }
+      listEl.innerHTML = '';
+      if (!lines.length) {
+        const p = document.createElement('p');
+        p.className = 'notice';
+        p.textContent = 'Check at least one section above to build a guild chat update.';
+        listEl.appendChild(p);
+        return;
+      }
+      lines.forEach((msg, idx) => {
+        const article = document.createElement('article');
+        article.className = 'macro-item';
+
+        const header = document.createElement('div');
+        header.className = 'macro-item-header';
+
+        const strong = document.createElement('strong');
+        strong.textContent = lines.length > 1 ? `Guild chat part ${idx + 1} of ${lines.length}` : 'Guild chat update';
+
+        const actions = document.createElement('div');
+        actions.className = 'row-actions';
+
+        const count = document.createElement('span');
+        count.className = 'roster-meta';
+        count.textContent = `${msg.length} / 255`;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-subtle';
+        btn.textContent = 'Copy';
+        btn.dataset.copyText = msg;
+        btn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(msg);
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+          } catch {}
+        });
+
+        actions.append(count, btn);
+        header.append(strong, actions);
+
+        const pre = document.createElement('pre');
+        pre.className = 'macro-code';
+        pre.textContent = msg;
+
+        article.append(header, pre);
+        listEl.appendChild(article);
+      });
+    };
+
+    [daysEl, prefixToggle, recapToggle, bankToggle, lbToggle, postfixToggle].forEach(el => {
+      el?.addEventListener('change', render);
+    });
+    [prefixInput, postfixInput].forEach(el => {
+      el?.addEventListener('input', render);
+    });
+  })();
+</script>

@@ -10,7 +10,7 @@ local TABS = {
 }
 
 local POST_ROWS = {
-    { key = "full", label = "Full Update (7d + Leaderboard)", cmd = "/hh update" },
+    { key = "full", label = "Configured Status Update", cmd = "/hh update" },
     { key = "1", label = "24-hour Guild Recap", cmd = "/hh recap 24h" },
     { key = "7", label = "7-day Guild Recap", cmd = "/hh recap 7d" },
     { key = "30", label = "30-day Guild Recap", cmd = "/hh recap 30d" },

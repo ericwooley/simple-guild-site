@@ -465,9 +465,14 @@ export function buildCombinedGuildUpdateMessages({
   bank = [],
   bankAnalytics = null,
   separator = '--- === ---',
+  includePrefix = true,
+  includeRecap = true,
+  includeBank = true,
+  includeLeaderboard = true,
+  includePostfix = true,
 } = {}) {
-  const cleanPrefix = String(prefixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
-  const cleanPostfix = String(postfixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+  const cleanPrefix = includePrefix ? String(prefixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim() : '';
+  const cleanPostfix = includePostfix ? String(postfixMessage || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim() : '';
   const cleanSep = String(separator || '--- === ---').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
 
   const stripPrefixAndPart = (lines) =>
@@ -475,25 +480,34 @@ export function buildCombinedGuildUpdateMessages({
       .map(l => String(l || '').replace(/^\/g\s+/i, '').replace(/^\(\d+\/\d+\)\s*/, '').trim())
       .filter(Boolean);
 
-  const recapBody = stripPrefixAndPart(
-    buildGuildChatHighlights(activityFeed, {
-      guildName,
-      days,
-      label,
-      nowMs,
-      formatCopper,
-      maxLen,
-      bank,
-      bankAnalytics,
-    })
-  );
-  const leaderboardBody = stripPrefixAndPart(
-    buildGuildLeaderboardMessages(roster, {
-      guildName,
-      formatCopper,
-      maxLen,
-    })
-  );
+  let recapBody = [];
+  if (includeRecap) {
+    recapBody = stripPrefixAndPart(
+      buildGuildChatHighlights(activityFeed, {
+        guildName,
+        days,
+        label,
+        nowMs,
+        formatCopper,
+        maxLen,
+        bank: includeBank ? bank : [],
+        bankAnalytics: includeBank ? bankAnalytics : null,
+      })
+    );
+  } else if (includeBank) {
+    const bankOnly = buildBankHighlightSegments({ bank, bankAnalytics, nowMs, formatCopper });
+    recapBody = stripPrefixAndPart(packGuildChatMessages(bankOnly, { maxLen }));
+  }
+
+  const leaderboardBody = includeLeaderboard
+    ? stripPrefixAndPart(
+        buildGuildLeaderboardMessages(roster, {
+          guildName,
+          formatCopper,
+          maxLen,
+        })
+      )
+    : [];
 
   const rawLines = [];
   if (cleanPrefix) rawLines.push(cleanPrefix.slice(0, 240));
@@ -508,4 +522,30 @@ export function buildCombinedGuildUpdateMessages({
     const full = `/g ${line}`;
     return full.length <= 255 ? full : `${full.slice(0, 252)}...`;
   });
+}
+
+export function buildStatusUpdateParts({
+  activityFeed = [],
+  roster = [],
+  guildName = 'Band of the Helping Hand',
+  nowMs = Date.now(),
+  formatCopper = (v) => `${Number(v || 0)}c`,
+  maxLen = 250,
+  bank = [],
+  bankAnalytics = null,
+} = {}) {
+  const strip = (lines) =>
+    (lines || [])
+      .map(l => String(l || '').replace(/^\/g\s+/i, '').replace(/^\(\d+\/\d+\)\s*/, '').trim())
+      .filter(Boolean);
+  const byDays = {};
+  for (const d of [1, 7, 30, 0]) {
+    byDays[String(d)] = {
+      recapOnly: strip(buildGuildChatHighlights(activityFeed, { guildName, days: d, nowMs, formatCopper, maxLen })),
+      recapWithBank: strip(buildGuildChatHighlights(activityFeed, { guildName, days: d, nowMs, formatCopper, maxLen, bank, bankAnalytics })),
+    };
+  }
+  const bankOnly = strip(packGuildChatMessages(buildBankHighlightSegments({ bank, bankAnalytics, nowMs, formatCopper }), { maxLen }));
+  const leaderboard = strip(buildGuildLeaderboardMessages(roster, { guildName, formatCopper, maxLen }));
+  return { byDays, bankOnly, leaderboard };
 }

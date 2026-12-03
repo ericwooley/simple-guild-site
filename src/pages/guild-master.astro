@@ -5,29 +5,43 @@ import GuildPanel from '../components/GuildPanel.astro';
 import ActionForm from '../components/ActionForm.astro';
 import NewsEditor from '../components/NewsEditor.astro';
 import MacroBuilder from '../components/MacroBuilder.astro';
+import StatusUpdateComposer from '../components/StatusUpdateComposer.astro';
 import LocalTime from '../components/LocalTime.astro';
 import Pagination from '../components/Pagination.astro';
 import { getPortalData } from '../server/service.mjs';
 import { stripHtmlText } from '../server/sanitizeHtml.mjs';
 import { rankQualityClass } from '../server/rarity.mjs';
-import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages } from '../server/activityHighlights.mjs';
+import { buildCombinedGuildUpdateMessages, buildStatusUpdateParts } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 import { DEFAULT_REVIEW_MACRO_TEMPLATE, DEFAULT_REVIEW_MACRO_TITLE } from '../server/feedbackLinks.mjs';
 const {account, guild, characters, roster, bank, bankAnalytics, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage, recapSettings} = await getPortalData(Astro.request);
 const hasCustomReviewMacro = macros.length > 0;
 const siteOrigin = (process.env.APP_ORIGIN || Astro.url.origin).replace(/\/+$/, '');
 const guildDisplayName = guild?.name || 'Band of the Helping Hand';
-const recapPrefix = recapSettings?.prefix || '';
-const recapPostfix = recapSettings?.postfix || '';
-const highlightPresets = isGuildMaster ? [
-  { key: 'full', label: 'Full update (7d + Leaderboard)', messages: buildCombinedGuildUpdateMessages({ activityFeed, roster, guildName: guildDisplayName, days: 7, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
-  { key: '1', label: 'Last 24 hours', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 1, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
-  { key: '7', label: 'Last 7 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 7, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
-  { key: '30', label: 'Last 30 days', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 30, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
-  { key: '0', label: 'All time', messages: buildGuildChatHighlights(activityFeed, { guildName: guildDisplayName, days: 0, formatCopper, prefixMessage: recapPrefix, postfixMessage: recapPostfix, bank, bankAnalytics }) },
-  { key: 'leaderboard', label: 'Leaderboard', messages: buildGuildLeaderboardMessages(roster, { guildName: guildDisplayName, formatCopper }) },
-] : [];
-const defaultHighlight = highlightPresets.find(p => p.key === 'full') ?? highlightPresets[0] ?? null;
+const statusParts = isGuildMaster ? buildStatusUpdateParts({
+  activityFeed,
+  roster,
+  guildName: guildDisplayName,
+  formatCopper,
+  bank,
+  bankAnalytics,
+}) : null;
+const initialStatusMessages = isGuildMaster ? buildCombinedGuildUpdateMessages({
+  activityFeed,
+  roster,
+  guildName: guildDisplayName,
+  days: recapSettings.days,
+  formatCopper,
+  prefixMessage: recapSettings.prefix,
+  postfixMessage: recapSettings.postfix,
+  bank,
+  bankAnalytics,
+  includePrefix: recapSettings.includePrefix,
+  includeRecap: recapSettings.includeRecap,
+  includeBank: recapSettings.includeBank,
+  includeLeaderboard: recapSettings.includeLeaderboard,
+  includePostfix: recapSettings.includePostfix,
+}) : [];
 const bankNamesText = designatedBanks.map(b => b.name).join('\n');
 const newsPageSize = 10;
 const newsTotalPages = Math.max(1, Math.ceil(news.length / newsPageSize));
@@ -44,54 +58,9 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
     <a class="text-link" href="/account">View your characters</a>
   </GuildPanel>
 ) : <>
-  <GuildPanel id="activity-highlights" title="Activity highlights" icon="notice">
-    {defaultHighlight && (
-      <div class="highlights-box" data-highlights-picker>
-        <div class="highlights-toolbar">
-          <div class="pill-group" role="group" aria-label="Highlight timeframe">
-            {highlightPresets.map(preset => (
-              <button
-                type="button"
-                class={`pill${preset.key === defaultHighlight.key ? ' pill-active' : ''}`}
-                data-highlight-preset={preset.key}
-                data-highlight-messages={JSON.stringify(preset.messages)}
-                aria-pressed={preset.key === defaultHighlight.key ? 'true' : 'false'}
-              >{preset.label}</button>
-            ))}
-          </div>
-          <span class="roster-meta">Formatted for WoW /g chat (≤ 255 chars each)</span>
-        </div>
-        <div class="macro-list" data-highlights-list>
-          {defaultHighlight.messages.map((msg, idx) => (
-            <article class="macro-item">
-              <div class="macro-item-header">
-                <strong>{defaultHighlight.messages.length > 1 ? `Guild chat part ${idx + 1} of ${defaultHighlight.messages.length}` : 'Guild chat update'}</strong>
-                <div class="row-actions">
-                  <span class="roster-meta">{msg.length} / 255</span>
-                  <button type="button" class="btn-subtle" data-copy-text={msg}>Copy</button>
-                </div>
-              </div>
-              <pre class="macro-code">{msg}</pre>
-            </article>
-          ))}
-        </div>
-        <details class="column-picker" style="margin-top: 14px;" open={Boolean(recapPrefix || recapPostfix) || undefined}>
-          <summary class="column-picker-summary">
-            <span class="column-picker-label">Recap prefix &amp; postfix messages</span>
-            {(recapPrefix || recapPostfix) && <span class="badge">Active</span>}
-          </summary>
-          <div class="macro-builder-body">
-            <ActionForm action="save-recap-settings" label="Save recap messages" class="stacked-form">
-              <label>Prefix message (prepended before the recap)
-                <input name="prefix" type="text" maxlength="240" value={recapPrefix} placeholder="e.g., Happy Sunday guild! Here's our latest update:" />
-              </label>
-              <label>Postfix message (appended after the recap)
-                <input name="postfix" type="text" maxlength="240" value={recapPostfix} placeholder="e.g., Log thank-yous & browse the bank at bandofthehelpinghand.com!" />
-              </label>
-            </ActionForm>
-          </div>
-        </details>
-      </div>
+  <GuildPanel id="activity-highlights" title="Guild chat status update" icon="notice">
+    {statusParts && (
+      <StatusUpdateComposer settings={recapSettings} parts={statusParts} initialMessages={initialStatusMessages} />
     )}
   </GuildPanel>
 
