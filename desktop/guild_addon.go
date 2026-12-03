@@ -23,6 +23,7 @@ type guildAddonBankItem struct {
 	Loc       string `json:"loc"`
 	Donor     string `json:"donor"`
 	AgeDays   *int   `json:"ageDays"`
+	Liq       bool   `json:"liq,omitempty"`
 }
 
 type guildAddonCrafter struct {
@@ -129,8 +130,12 @@ func formatGuildAddonLua(d guildAddonDataResponse) string {
 		if it.AgeDays != nil {
 			ageStr = fmt.Sprintf("%d", *it.AgeDays)
 		}
-		b.WriteString(fmt.Sprintf("    { itemId = %d, suffixId = %d, enchantId = %d, name = %s, count = %d, q = %d, cls = %s, loc = %s, donor = %s, ageDays = %s },\n",
-			it.ItemID, it.SuffixID, it.EnchantID, luaQuote(it.Name), it.Count, it.Quality, luaQuote(it.Class), luaQuote(it.Loc), luaQuote(it.Donor), ageStr))
+		liqStr := ""
+		if it.Liq {
+			liqStr = ", liq = true"
+		}
+		b.WriteString(fmt.Sprintf("    { itemId = %d, suffixId = %d, enchantId = %d, name = %s, count = %d, q = %d, cls = %s, loc = %s, donor = %s, ageDays = %s%s },\n",
+			it.ItemID, it.SuffixID, it.EnchantID, luaQuote(it.Name), it.Count, it.Quality, luaQuote(it.Class), luaQuote(it.Loc), luaQuote(it.Donor), ageStr, liqStr))
 	}
 	b.WriteString("  },\n")
 

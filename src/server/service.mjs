@@ -1181,12 +1181,17 @@ export async function getGuildAddonData(request) {
   const nowMs = Date.now();
   const qualityIndex = { Poor: 0, Common: 1, Uncommon: 2, Rare: 3, Epic: 4, Legendary: 5 };
 
+  const rs = data.recapSettings ?? DEFAULT_RECAP_SETTINGS();
+  const excludedSet = new Set((rs.liquidationExcludedItemIds ?? []).map(Number));
+  const liqDays = rs.liquidationDays || 7;
+
   const bank = (data.bank ?? []).map(item => {
+    const itemId = Number(item.itemId) || 0;
     const sinceMs = item.inBankSince ? Date.parse(item.inBankSince) : NaN;
     const ageDays = Number.isNaN(sinceMs) ? null : Math.max(0, Math.floor((nowMs - sinceMs) / 86400000));
     const loc = (item.banks ?? []).map(b => b.sourceLabel || b.name).filter(Boolean).slice(0, 2).join(', ');
     return {
-      itemId: Number(item.itemId) || 0,
+      itemId,
       suffixId: Number(item.suffixId) || 0,
       enchantId: Number(item.enchantId) || 0,
       name: String(item.name || ''),
@@ -1196,6 +1201,7 @@ export async function getGuildAddonData(request) {
       loc,
       donor: item.donatedBy || '',
       ageDays,
+      liq: typeof ageDays === 'number' && ageDays >= liqDays && !excludedSet.has(itemId),
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
 
@@ -1303,10 +1309,7 @@ export async function getGuildAddonData(request) {
     text: stripHtmlText(n.html || ''),
   }));
 
-  const rs = data.recapSettings ?? DEFAULT_RECAP_SETTINGS();
-  const excludedSet = new Set((rs.liquidationExcludedItemIds ?? []).map(Number));
-  const liqDays = rs.liquidationDays || 7;
-  const liquidationCount = bank.filter(it => typeof it.ageDays === 'number' && it.ageDays >= liqDays && !excludedSet.has(it.itemId)).length;
+  const liquidationCount = bank.filter(it => it.liq).length;
   const ba = data.bankAnalytics ?? null;
   const summary = {
     bankGold: ba?.totalBankMoneyCopper > 0 ? formatCopper(ba.totalBankMoneyCopper) : '',

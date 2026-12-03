@@ -9,6 +9,7 @@ local rowPool = {}
 
 local TABS = {
     { id = "bank", label = "Bank" },
+    { id = "liquidation", label = "Liquidation" },
     { id = "crafters", label = "Crafters" },
     { id = "members", label = "Members" },
     { id = "activity", label = "Activity" },
@@ -188,6 +189,110 @@ local function renderBank(q)
         end
     end
     return shown, y, "No guild bank items match your search."
+end
+
+local function renderLiquidation(q)
+    local d = G.Data()
+    local items = d.bank or {}
+    local liqDays = (type(d.summary) == "table" and tonumber(d.summary.liquidationDays)) or 7
+    local hasExplicitFlag = (type(d.summary) == "table" and type(d.summary.liquidationCount) == "number")
+    if not hasExplicitFlag then
+        for _, item in ipairs(items) do
+            if item.liq == true then
+                hasExplicitFlag = true
+                break
+            end
+        end
+    end
+
+    local eligible = {}
+    for _, item in ipairs(items) do
+        local isLiq = hasExplicitFlag
+            and (item.liq == true)
+            or (type(item.ageDays) == "number" and item.ageDays >= liqDays)
+        if isLiq then
+            eligible[#eligible + 1] = item
+        end
+    end
+    table.sort(eligible, function(a, b)
+        local aa = tonumber(a.ageDays) or 0
+        local ba = tonumber(b.ageDays) or 0
+        if aa ~= ba then return aa > ba end
+        return G.GetItemName(a):lower() < G.GetItemName(b):lower()
+    end)
+
+    local shown = 0
+    local y = 0
+    for _, item in ipairs(eligible) do
+        local name = G.GetItemName(item)
+        local hay = (name .. " " .. tostring(item.cls or "") .. " " .. tostring(item.loc or "") .. " " .. tostring(item.donor or "")):lower()
+        if q == "" or hay:find(q, 1, true) then
+            shown = shown + 1
+            local row = acquireRow(shown, 26)
+            row:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, -y)
+            y = y + 26
+
+            local tex = G.GetItemIcon(item.itemId)
+            if tex then
+                row.icon:SetTexture(tex)
+                row.icon:Show()
+                row.left:SetPoint("LEFT", row, "LEFT", 32, 0)
+            else
+                row.left:SetPoint("LEFT", row, "LEFT", 8, 0)
+            end
+            row.left:SetWidth(240)
+            local r, g, b = qualityRGB(item.q)
+            row.left:SetTextColor(r, g, b)
+            row.left:SetText(name)
+
+            row.mid:ClearAllPoints()
+            row.mid:SetPoint("LEFT", row, "LEFT", 278, 0)
+            row.mid:SetWidth(145)
+            row.mid:SetText(item.loc or "")
+
+            local ageStr = G.FormatAge(item.ageDays or 0)
+            local cntStr = "x" .. tostring(item.count or 1)
+            row.right:SetTextColor(0.98, 0.78, 0.36)
+            row.right:SetText(ageStr .. " · " .. cntStr)
+
+            local captured = item
+            row:SetScript("OnEnter", function(self)
+                showTooltip(self, function(tip)
+                    local linked = false
+                    if captured.itemId and tip.SetHyperlink then
+                        linked = pcall(tip.SetHyperlink, tip, G.BuildItemString(captured.itemId, captured.suffixId, captured.enchantId))
+                    end
+                    if not linked and captured.itemId and tip.SetItemByID then
+                        linked = pcall(tip.SetItemByID, tip, captured.itemId)
+                    end
+                    if not linked then
+                        tip:AddLine(name or "Item", r, g, b)
+                    end
+                    tip:AddLine(" ")
+                    tip:AddLine("Eligible for liquidation (" .. tostring(liqDays) .. "d+ in bank)", 0.98, 0.78, 0.36)
+                    tip:AddDoubleLine("Guild Bank Stock:", tostring(captured.count or 1), 0.85, 0.72, 0.36, 1, 1, 1)
+                    if captured.loc and captured.loc ~= "" then
+                        tip:AddDoubleLine("Location:", captured.loc, 0.75, 0.72, 0.64, 0.95, 0.95, 0.95)
+                    end
+                    if captured.donor and captured.donor ~= "" then
+                        tip:AddDoubleLine("Donated by:", captured.donor, 0.75, 0.72, 0.64, 0.95, 0.95, 0.95)
+                    end
+                    if type(captured.ageDays) == "number" then
+                        tip:AddDoubleLine("In bank:", G.FormatAge(captured.ageDays), 0.75, 0.72, 0.64, 0.98, 0.78, 0.36)
+                    end
+                    tip:AddLine("Shift-click to link in chat", 0.55, 0.55, 0.58)
+                end)
+            end)
+            row:SetScript("OnLeave", hideTooltip)
+            row:SetScript("OnClick", function()
+                if IsShiftKeyDown and IsShiftKeyDown() then
+                    local link = G.GetItemLink(captured)
+                    if link then G.InsertChatLink(link) end
+                end
+            end)
+        end
+    end
+    return shown, y, "No guild bank items are currently over " .. tostring(liqDays) .. "d old."
 end
 
 local function renderCrafters(q)
@@ -525,6 +630,8 @@ local function refreshList()
 
     if activeTab == "bank" then
         shown, height, emptyMsg = renderBank(q)
+    elseif activeTab == "liquidation" then
+        shown, height, emptyMsg = renderLiquidation(q)
     elseif activeTab == "crafters" then
         shown, height, emptyMsg = renderCrafters(q)
     elseif activeTab == "members" then
@@ -584,7 +691,7 @@ end
 local function buildWindow()
     if frame then return end
     local f = CreateFrame("Frame", "HelpingHandGuildFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(520, 440)
+    f:SetSize(560, 440)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -655,7 +762,7 @@ local function buildWindow()
     scrollFrame:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 32)
 
     scrollChild = CreateFrame("Frame", nil, scrollFrame)
-    scrollChild:SetSize(472, 1)
+    scrollChild:SetSize(512, 1)
     scrollFrame:SetScrollChild(scrollChild)
 
     emptyText = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
@@ -689,12 +796,12 @@ local function buildWindow()
     local refreshPending = false
     f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     f:SetScript("OnEvent", function(_, event)
-        if event == "GET_ITEM_INFO_RECEIVED" and f:IsShown() and activeTab == "bank" and not refreshPending then
+        if event == "GET_ITEM_INFO_RECEIVED" and f:IsShown() and (activeTab == "bank" or activeTab == "liquidation") and not refreshPending then
             refreshPending = true
             if C_Timer and C_Timer.After then
                 C_Timer.After(0.25, function()
                     refreshPending = false
-                    if f:IsShown() and activeTab == "bank" then refreshList() end
+                    if f:IsShown() and (activeTab == "bank" or activeTab == "liquidation") then refreshList() end
                 end)
             else
                 refreshPending = false
@@ -782,7 +889,8 @@ function G.Toggle(msg)
         end
         return
     end
-    if arg == "bank" or arg == "crafters" or arg == "members" or arg == "activity" or arg == "guild" then
+    if arg == "liq" then arg = "liquidation" end
+    if arg == "bank" or arg == "liquidation" or arg == "crafters" or arg == "members" or arg == "activity" or arg == "guild" then
         buildWindow()
         frame:Show()
         selectTab(arg)
