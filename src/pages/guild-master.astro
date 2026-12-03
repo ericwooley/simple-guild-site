@@ -39,6 +39,9 @@ const initialStatusMessages = isGuildMaster ? buildCombinedGuildUpdateMessages({
   includePrefix: recapSettings.includePrefix,
   includeRecap: recapSettings.includeRecap,
   includeBank: recapSettings.includeBank,
+  includeLiquidation: recapSettings.includeLiquidation,
+  liquidationDays: recapSettings.liquidationDays,
+  liquidationExcludedItemIds: recapSettings.liquidationExcludedItemIds,
   includeLeaderboard: recapSettings.includeLeaderboard,
   includePostfix: recapSettings.includePostfix,
 }) : [];

@@ -26,7 +26,7 @@ import { buildShortFeedbackUrl, getOrCreateFeedbackShortUrl, loadCachedFeedbackS
 import { rollupDonationTransactions } from './activityRollup.mjs';
 import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug } from './activityHighlights.mjs';
 import { buildBankAnalytics } from './bankAnalytics.mjs';
-const DEFAULT_RECAP_SETTINGS = () => ({ prefix: '', postfix: '', days: 7, includePrefix: true, includeRecap: true, includeBank: true, includeLeaderboard: true, includePostfix: true });
+const DEFAULT_RECAP_SETTINGS = () => ({ prefix: '', postfix: '', days: 7, includePrefix: true, includeRecap: true, includeBank: true, includeLiquidation: true, liquidationDays: 7, liquidationExcludedItemIds: [], includeLeaderboard: true, includePostfix: true });
 const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,recapSettings:DEFAULT_RECAP_SETTINGS(),news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
 const NO_PERMISSIONS = {approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false};
@@ -473,6 +473,11 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
   } : null;
   const rc = guild.recap_config && typeof guild.recap_config === 'object' ? guild.recap_config : {};
   const validDays = [0, 1, 7, 30].includes(Number(rc.days)) ? Number(rc.days) : 7;
+  const rawLiqDays = Math.floor(Number(rc.liquidationDays));
+  const liquidationDays = Number.isSafeInteger(rawLiqDays) && rawLiqDays >= 1 && rawLiqDays <= 365 ? rawLiqDays : 7;
+  const liquidationExcludedItemIds = Array.isArray(rc.liquidationExcludedItemIds)
+    ? [...new Set(rc.liquidationExcludedItemIds.map(v => Number(v)).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 500)
+    : [];
   output.recapSettings = {
     prefix: guild.recap_prefix ?? '',
     postfix: guild.recap_postfix ?? '',
@@ -480,6 +485,9 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     includePrefix: rc.includePrefix !== false,
     includeRecap: rc.includeRecap !== false,
     includeBank: rc.includeBank !== false,
+    includeLiquidation: rc.includeLiquidation !== false,
+    liquidationDays,
+    liquidationExcludedItemIds,
     includeLeaderboard: rc.includeLeaderboard !== false,
     includePostfix: rc.includePostfix !== false,
   };
@@ -1126,6 +1134,9 @@ export async function getGuildRecapData(request) {
         includePrefix: rs.includePrefix,
         includeRecap: rs.includeRecap,
         includeBank: rs.includeBank,
+        includeLiquidation: rs.includeLiquidation,
+        liquidationDays: rs.liquidationDays,
+        liquidationExcludedItemIds: rs.liquidationExcludedItemIds,
         includeLeaderboard: rs.includeLeaderboard,
         includePostfix: rs.includePostfix,
       })),
@@ -1811,6 +1822,12 @@ export async function handleAction(request, address) {
       need(postfix.length <= 240 && !/[\x00-\x1f]/.test(postfix), 'Recap postfix must be 240 characters or fewer.', 400);
       const rawDays = Number(body.days);
       const days = [0, 1, 7, 30].includes(rawDays) ? rawDays : 7;
+      const rawLiqDays = Math.floor(Number(body.liquidationDays));
+      const liquidationDays = Number.isSafeInteger(rawLiqDays) && rawLiqDays >= 1 && rawLiqDays <= 365 ? rawLiqDays : 7;
+      const rawExcl = Array.isArray(body.liquidationExcludedItemIds)
+        ? body.liquidationExcludedItemIds
+        : (typeof body.liquidationExcludedItemIds === 'string' ? body.liquidationExcludedItemIds.split(',') : []);
+      const liquidationExcludedItemIds = [...new Set(rawExcl.map(v => Number(String(v).trim())).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 500);
       const explicitFlags = body.configSubmitted === '1' || body.configSubmitted === true;
       const toBool = (v, fallback = true) => (v === undefined ? (explicitFlags ? false : fallback) : (v === true || v === 'true' || v === '1' || v === 'on'));
       const config = {
@@ -1818,6 +1835,9 @@ export async function handleAction(request, address) {
         includePrefix: toBool(body.includePrefix, true),
         includeRecap: toBool(body.includeRecap, true),
         includeBank: toBool(body.includeBank, true),
+        includeLiquidation: toBool(body.includeLiquidation, true),
+        liquidationDays,
+        liquidationExcludedItemIds,
         includeLeaderboard: toBool(body.includeLeaderboard, true),
         includePostfix: toBool(body.includePostfix, true),
       };

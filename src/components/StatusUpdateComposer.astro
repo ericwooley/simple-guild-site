@@ -1,6 +1,14 @@
 ---
 import ActionForm from './ActionForm.astro';
 
+interface BankItemMeta {
+  itemId: number;
+  name: string;
+  itemClass: string;
+  requiredLevel: number | null;
+  ageDays: number;
+}
+
 interface Props {
   settings: {
     prefix: string;
@@ -9,20 +17,27 @@ interface Props {
     includePrefix: boolean;
     includeRecap: boolean;
     includeBank: boolean;
+    includeLiquidation: boolean;
+    liquidationDays: number;
+    liquidationExcludedItemIds: number[];
     includeLeaderboard: boolean;
     includePostfix: boolean;
   };
   parts: {
-    byDays: Record<string, { recapOnly: string[]; recapWithBank: string[] }>;
-    bankOnly: string[];
+    byDays: Record<string, string[]>;
+    bankTreasury: string[];
     leaderboard: string[];
+    bankItems: BankItemMeta[];
   };
   initialMessages: string[];
 }
 const { settings, parts, initialMessages } = Astro.props;
+const excludedSet = new Set(settings.liquidationExcludedItemIds || []);
+const bankItems = parts.bankItems || [];
 ---
 <div class="status-composer" data-status-composer data-parts={JSON.stringify(parts)}>
   <ActionForm action="save-recap-settings" label="Save for /hh update" values={{ configSubmitted: '1' }} class="stacked-form">
+    <input type="hidden" name="liquidationExcludedItemIds" value={settings.liquidationExcludedItemIds.join(',')} data-sc-excluded-hidden />
     <div class="status-composer-controls">
       <label class="status-timeline-field">Timeline
         <select name="days" data-sc-days>
@@ -32,10 +47,14 @@ const { settings, parts, initialMessages } = Astro.props;
           <option value="0" selected={settings.days === 0}>All time</option>
         </select>
       </label>
+      <label class="status-days-field">Liquidation age (days)
+        <input name="liquidationDays" type="number" min="1" max="365" step="1" value={settings.liquidationDays} data-sc-liq-days />
+      </label>
       <div class="status-include-checks" role="group" aria-label="Include in status update">
         <label class="check-label"><input type="checkbox" name="includePrefix" value="1" checked={settings.includePrefix} data-sc-prefix-toggle /> Prefix</label>
         <label class="check-label"><input type="checkbox" name="includeRecap" value="1" checked={settings.includeRecap} data-sc-recap /> Activity recap</label>
-        <label class="check-label"><input type="checkbox" name="includeBank" value="1" checked={settings.includeBank} data-sc-bank /> Bank &amp; 7d+ gear</label>
+        <label class="check-label"><input type="checkbox" name="includeBank" value="1" checked={settings.includeBank} data-sc-bank /> Bank treasury</label>
+        <label class="check-label"><input type="checkbox" name="includeLiquidation" value="1" checked={settings.includeLiquidation} data-sc-liquidation /> Liquidation notice</label>
         <label class="check-label"><input type="checkbox" name="includeLeaderboard" value="1" checked={settings.includeLeaderboard} data-sc-leaderboard /> Leaderboard</label>
         <label class="check-label"><input type="checkbox" name="includePostfix" value="1" checked={settings.includePostfix} data-sc-postfix-toggle /> Postfix</label>
       </div>
@@ -48,6 +67,32 @@ const { settings, parts, initialMessages } = Astro.props;
         <input name="postfix" type="text" maxlength="240" value={settings.postfix} placeholder="e.g., Check bandofthehelpinghand.com to browse bank gear, find crafters, or thank guildmates!" data-sc-postfix-input />
       </label>
     </div>
+
+    {bankItems.length > 0 && (
+      <details class="column-picker" data-sc-excl-drawer>
+        <summary class="column-picker-summary">
+          <span class="column-picker-label">Exclude bank items from liquidation notice</span>
+          <span class="badge" data-sc-excl-badge>{excludedSet.size} excluded</span>
+        </summary>
+        <div class="liquidation-excl-body">
+          <input type="search" placeholder="Filter bank items (e.g., dust, cloth, essence)…" data-sc-excl-filter />
+          <div class="liquidation-excl-list" data-sc-excl-list>
+            {bankItems.map(item => (
+              <label class="check-label liquidation-excl-row" data-excl-search={`${item.name} ${item.itemClass}`.toLowerCase()}>
+                <input
+                  type="checkbox"
+                  value={String(item.itemId)}
+                  checked={excludedSet.has(item.itemId)}
+                  data-sc-excl-item={String(item.itemId)}
+                />
+                <span class="liquidation-excl-name">{item.name}</span>
+                <span class="roster-meta">{[item.itemClass || null, `${item.ageDays}d`].filter(Boolean).join(' · ')}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      </details>
+    )}
   </ActionForm>
 
   <div class="status-preview-wrap">
@@ -77,9 +122,10 @@ const { settings, parts, initialMessages } = Astro.props;
     const root = document.querySelector<HTMLElement>('[data-status-composer]');
     if (!root) return;
     let parts: {
-      byDays: Record<string, { recapOnly: string[]; recapWithBank: string[] }>;
-      bankOnly: string[];
+      byDays: Record<string, string[]>;
+      bankTreasury: string[];
       leaderboard: string[];
+      bankItems: Array<{ itemId: number; name: string; itemClass: string; requiredLevel: number | null; ageDays: number }>;
     };
     try {
       parts = JSON.parse(root.dataset.parts || '{}');
@@ -88,36 +134,73 @@ const { settings, parts, initialMessages } = Astro.props;
     }
 
     const daysEl = root.querySelector<HTMLSelectElement>('[data-sc-days]');
+    const liqDaysEl = root.querySelector<HTMLInputElement>('[data-sc-liq-days]');
     const prefixToggle = root.querySelector<HTMLInputElement>('[data-sc-prefix-toggle]');
     const recapToggle = root.querySelector<HTMLInputElement>('[data-sc-recap]');
     const bankToggle = root.querySelector<HTMLInputElement>('[data-sc-bank]');
+    const liqToggle = root.querySelector<HTMLInputElement>('[data-sc-liquidation]');
     const lbToggle = root.querySelector<HTMLInputElement>('[data-sc-leaderboard]');
     const postfixToggle = root.querySelector<HTMLInputElement>('[data-sc-postfix-toggle]');
     const prefixInput = root.querySelector<HTMLInputElement>('[data-sc-prefix-input]');
     const postfixInput = root.querySelector<HTMLInputElement>('[data-sc-postfix-input]');
+    const exclHidden = root.querySelector<HTMLInputElement>('[data-sc-excluded-hidden]');
+    const exclBadge = root.querySelector<HTMLElement>('[data-sc-excl-badge]');
+    const exclFilter = root.querySelector<HTMLInputElement>('[data-sc-excl-filter]');
+    const exclCheckboxes = Array.from(root.querySelectorAll<HTMLInputElement>('[data-sc-excl-item]'));
+    const exclRows = Array.from(root.querySelectorAll<HTMLElement>('[data-excl-search]'));
     const listEl = root.querySelector<HTMLElement>('[data-sc-list]');
     const summaryEl = root.querySelector<HTMLElement>('[data-sc-summary]');
 
     const clean = (s: string) => s.replace(/\|/g, '/').replace(/\s+/g, ' ').trim().slice(0, 240);
 
+    const getExcludedIds = () => {
+      const ids: number[] = [];
+      for (const cb of exclCheckboxes) {
+        if (cb.checked) {
+          const id = Number(cb.dataset.scExclItem);
+          if (Number.isSafeInteger(id) && id > 0) ids.push(id);
+        }
+      }
+      return ids;
+    };
+
+    const syncExcluded = () => {
+      const ids = getExcludedIds();
+      if (exclHidden) exclHidden.value = ids.join(',');
+      if (exclBadge) exclBadge.textContent = `${ids.length} excluded`;
+      return new Set(ids);
+    };
+
+    const buildLiquidationLine = (excludedSet: Set<number>) => {
+      const rawDays = Math.floor(Number(liqDaysEl?.value || '7'));
+      const threshold = Number.isSafeInteger(rawDays) && rawDays >= 1 && rawDays <= 365 ? rawDays : 7;
+      const aging = (parts.bankItems || []).filter(it => !excludedSet.has(it.itemId) && it.ageDays >= threshold);
+      if (!aging.length) return '';
+      const shown = aging.slice(0, 6).map(it => {
+        const meta = [it.requiredLevel ? `Lv${it.requiredLevel}` : null, `${it.ageDays}d`].filter(Boolean).join(', ');
+        return `${it.name} (${meta})`;
+      });
+      const extra = aging.length > shown.length ? ` (+${aging.length - shown.length} more)` : '';
+      return clean(`Claim before liquidation (${threshold}d+ in bank, ${aging.length}): ${shown.join(', ')}${extra}`);
+    };
+
     const buildLines = () => {
+      const excludedSet = syncExcluded();
       const daysKey = daysEl?.value || '7';
-      const bucket = parts.byDays?.[daysKey] || { recapOnly: [], recapWithBank: [] };
-      const incPrefix = Boolean(prefixToggle?.checked);
-      const incRecap = Boolean(recapToggle?.checked);
-      const incBank = Boolean(bankToggle?.checked);
-      const incLb = Boolean(lbToggle?.checked);
-      const incPostfix = Boolean(postfixToggle?.checked);
-
-      let mainLines: string[] = [];
-      if (incRecap && incBank) mainLines = bucket.recapWithBank || [];
-      else if (incRecap) mainLines = bucket.recapOnly || [];
-      else if (incBank) mainLines = parts.bankOnly || [];
-
-      const lbLines = incLb ? (parts.leaderboard || []) : [];
+      const recapLines = recapToggle?.checked ? (parts.byDays?.[daysKey] || []) : [];
+      const bankLines: string[] = [];
+      if (bankToggle?.checked && parts.bankTreasury?.length) {
+        bankLines.push(...parts.bankTreasury);
+      }
+      if (liqToggle?.checked) {
+        const liqLine = buildLiquidationLine(excludedSet);
+        if (liqLine) bankLines.push(liqLine);
+      }
+      const mainLines = [...recapLines, ...bankLines];
+      const lbLines = lbToggle?.checked ? (parts.leaderboard || []) : [];
       const raw: string[] = [];
-      const pre = incPrefix ? clean(prefixInput?.value || '') : '';
-      const post = incPostfix ? clean(postfixInput?.value || '') : '';
+      const pre = prefixToggle?.checked ? clean(prefixInput?.value || '') : '';
+      const post = postfixToggle?.checked ? clean(postfixInput?.value || '') : '';
 
       if (pre) raw.push(pre);
       raw.push(...mainLines);
@@ -187,11 +270,18 @@ const { settings, parts, initialMessages } = Astro.props;
       });
     };
 
-    [daysEl, prefixToggle, recapToggle, bankToggle, lbToggle, postfixToggle].forEach(el => {
+    [daysEl, prefixToggle, recapToggle, bankToggle, liqToggle, lbToggle, postfixToggle, ...exclCheckboxes].forEach(el => {
       el?.addEventListener('change', render);
     });
-    [prefixInput, postfixInput].forEach(el => {
+    [prefixInput, postfixInput, liqDaysEl].forEach(el => {
       el?.addEventListener('input', render);
+    });
+    exclFilter?.addEventListener('input', () => {
+      const q = (exclFilter.value || '').trim().toLowerCase();
+      for (const row of exclRows) {
+        const hay = row.dataset.exclSearch || '';
+        row.hidden = Boolean(q && !hay.includes(q));
+      }
     });
   })();
 </script>

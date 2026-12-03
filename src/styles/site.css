@@ -600,14 +600,20 @@ progress.quality-legendary::-moz-progress-bar { background: #ff9c2a; }
 }
 
 .status-composer { display: flex; flex-direction: column; gap: 16px; }
-.status-composer-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px; }
-.status-timeline-field { flex: 0 0 200px; }
-.status-include-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-bottom: 6px; }
+.status-composer-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 20px; }
+.status-timeline-field { flex: 0 0 185px; }
+.status-days-field { flex: 0 0 155px; }
+.status-include-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding-bottom: 6px; }
 .status-affix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .status-preview-wrap { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid #4d3f25; }
+.liquidation-excl-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.liquidation-excl-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; max-height: 220px; overflow-y: auto; padding-right: 4px; }
+.liquidation-excl-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.liquidation-excl-row[hidden] { display: none; }
+.liquidation-excl-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 760px) {
-  .status-affix-grid { grid-template-columns: 1fr; }
-  .status-timeline-field { flex: 1 1 100%; }
+  .status-affix-grid, .liquidation-excl-list { grid-template-columns: 1fr; }
+  .status-timeline-field, .status-days-field { flex: 1 1 100%; }
 }
 
 .macro-tools { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
