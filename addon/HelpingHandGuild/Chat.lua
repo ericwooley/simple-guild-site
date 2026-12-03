@@ -35,13 +35,13 @@ local function guildChatFilter(_, _, msg, author, ...)
 
     local badgeParts = {}
     local rep = tonumber(member.rep) or 0
-    if rep > 0 then
-        local q = type(member.repQ) == "number" and member.repQ or (STANDING_FALLBACK_Q[member.standing] or 0)
-        local hex = QUALITY_HEX[q] or QUALITY_HEX[1]
-        badgeParts[#badgeParts + 1] = "|c" .. hex .. tostring(rep) .. "|r"
-    end
     local hasNet = type(member.net) == "string" and member.net ~= ""
     local hasDonated = type(member.donated) == "string" and member.donated ~= ""
+    if rep > 0 or hasNet or hasDonated then
+        local q = rep > 0 and (type(member.repQ) == "number" and member.repQ or (STANDING_FALLBACK_Q[member.standing] or 0)) or 0
+        local hex = QUALITY_HEX[q] or QUALITY_HEX[0]
+        badgeParts[#badgeParts + 1] = "|c" .. hex .. tostring(rep) .. "|r"
+    end
     if hasNet then
         local netHex = member.netNeg and "fff08a7e" or (QUALITY_HEX[type(member.donatedQ) == "number" and member.donatedQ or 2] or "ffe6cc80")
         badgeParts[#badgeParts + 1] = "|c" .. netHex .. member.net .. "|r"
