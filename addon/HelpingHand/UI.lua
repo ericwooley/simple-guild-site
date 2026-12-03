@@ -1,5 +1,6 @@
 local H = HelpingHand
 local window, content, status, statusIcon, iconLabel, iconBadge
+local previewBox, scrollFrame, scrollChild, previewText
 local tabButtons = {}
 local activeTab = "Guild"
 local selectedRecapKey = "7"
@@ -9,13 +10,11 @@ local TABS = {
     { id = "Characters", label = "Characters" },
 }
 
-local POST_ROWS = {
-    { key = "full", label = "Configured Status Update", cmd = "/hh update" },
-    { key = "1", label = "24-hour Guild Recap", cmd = "/hh recap 24h" },
-    { key = "7", label = "7-day Guild Recap", cmd = "/hh recap 7d" },
-    { key = "30", label = "30-day Guild Recap", cmd = "/hh recap 30d" },
-    { key = "0", label = "All-time Guild Recap", cmd = "/hh recap all" },
-    { key = "leaderboard", label = "Guild Leaderboard", cmd = "/hh leaderboard" },
+local PERIOD_OPTIONS = {
+    { key = "1", label = "24h" },
+    { key = "7", label = "7d" },
+    { key = "30", label = "30d" },
+    { key = "0", label = "All" },
 }
 
 local function printLocal(msg)
@@ -56,8 +55,13 @@ local function recapLabel(key)
     if key == "30" then return "30d" end
     if key == "0" then return "All-time" end
     if key == "leaderboard" then return "Leaderboard" end
-    if key == "full" then return "Full Update" end
+    if key == "full" then return "Status Update" end
     return "7d"
+end
+
+local function syncedComposer()
+    local data = type(HelpingHand_SyncedRecap) == "table" and HelpingHand_SyncedRecap or nil
+    return data and type(data.composer) == "table" and data.composer or nil
 end
 
 local function recapLinesFor(key)
@@ -66,12 +70,101 @@ local function recapLinesFor(key)
     return (lines and #lines > 0) and lines or nil
 end
 
-function H.PostRecap(period, previewOnly)
-    local key = normalizeRecapKey(period)
-    local labelText = recapLabel(key)
-    local lines = recapLinesFor(key)
-    if not lines then
-        local msg = "No synced " .. labelText .. " post found yet. Sync in the desktop app, then /reload."
+local function composerDefaults()
+    local c = syncedComposer()
+    local d = c and type(c.defaults) == "table" and c.defaults or {}
+    local days = d.days
+    if days ~= "1" and days ~= "7" and days ~= "30" and days ~= "0" then
+        days = "7"
+    end
+    return {
+        days = days,
+        includePrefix = d.includePrefix ~= false,
+        includeRecap = d.includeRecap ~= false,
+        includeBank = d.includeBank ~= false,
+        includeLiquidation = d.includeLiquidation ~= false,
+        includeLeaderboard = d.includeLeaderboard ~= false,
+        includePostfix = d.includePostfix ~= false,
+        liquidationDays = tonumber(d.liquidationDays) or 7,
+    }
+end
+
+local function getComposerState()
+    H.Initialize()
+    local def = composerDefaults()
+    if type(HelpingHandDB.composer) ~= "table" then
+        HelpingHandDB.composer = {
+            days = def.days,
+            includePrefix = def.includePrefix,
+            includeRecap = def.includeRecap,
+            includeBank = def.includeBank,
+            includeLiquidation = def.includeLiquidation,
+            includeLeaderboard = def.includeLeaderboard,
+            includePostfix = def.includePostfix,
+        }
+    end
+    local st = HelpingHandDB.composer
+    if st.days ~= "1" and st.days ~= "7" and st.days ~= "30" and st.days ~= "0" then
+        st.days = def.days
+    end
+    if st.includePrefix == nil then st.includePrefix = def.includePrefix end
+    if st.includeRecap == nil then st.includeRecap = def.includeRecap end
+    if st.includeBank == nil then st.includeBank = def.includeBank end
+    if st.includeLiquidation == nil then st.includeLiquidation = def.includeLiquidation end
+    if st.includeLeaderboard == nil then st.includeLeaderboard = def.includeLeaderboard end
+    if st.includePostfix == nil then st.includePostfix = def.includePostfix end
+    return st
+end
+
+local function appendLines(dst, src)
+    if type(src) ~= "table" then return 0 end
+    local added = 0
+    for _, line in ipairs(src) do
+        local s = type(line) == "string" and line or tostring(line or "")
+        if s ~= "" then
+            table.insert(dst, s)
+            added = added + 1
+        end
+    end
+    return added
+end
+
+local function buildComposedLines()
+    local c = syncedComposer()
+    local st = getComposerState()
+    if not c then
+        return recapLinesFor("full") or recapLinesFor(st.days) or {}
+    end
+    local lines = {}
+    if st.includePrefix then
+        appendLines(lines, c.prefix)
+    end
+    local mainCount = 0
+    if st.includeRecap and type(c.recap) == "table" then
+        mainCount = mainCount + appendLines(lines, c.recap[st.days])
+    end
+    if st.includeBank then
+        mainCount = mainCount + appendLines(lines, c.bank)
+    end
+    if st.includeLiquidation then
+        mainCount = mainCount + appendLines(lines, c.liquidation)
+    end
+    local lbLines = (st.includeLeaderboard and type(c.leaderboard) == "table") and c.leaderboard or {}
+    if mainCount > 0 and #lbLines > 0 and type(c.separator) == "string" and c.separator ~= "" then
+        table.insert(lines, c.separator)
+    end
+    if st.includeLeaderboard then
+        appendLines(lines, lbLines)
+    end
+    if st.includePostfix then
+        appendLines(lines, c.postfix)
+    end
+    return lines
+end
+
+local function postLines(lines, labelText, previewOnly)
+    if not lines or #lines == 0 then
+        local msg = "Nothing to post for " .. labelText .. ". Check your selections or sync in the desktop app, then /reload."
         printLocal(msg)
         if status then status:SetText(msg) end
         return false, msg
@@ -115,6 +208,28 @@ function H.PostRecap(period, previewOnly)
     printLocal(doneMsg)
     if status then status:SetText(doneMsg) end
     return true, doneMsg
+end
+
+function H.PostComposed(previewOnly)
+    local st = getComposerState()
+    local lines = buildComposedLines()
+    return postLines(lines, "Status Update (" .. recapLabel(st.days) .. ")", previewOnly)
+end
+
+function H.PostRecap(period, previewOnly)
+    local key = normalizeRecapKey(period)
+    if key == "full" and syncedComposer() then
+        return H.PostComposed(previewOnly)
+    end
+    local labelText = recapLabel(key)
+    local lines = recapLinesFor(key)
+    if not lines then
+        local msg = "No synced " .. labelText .. " post found yet. Sync in the desktop app, then /reload."
+        printLocal(msg)
+        if status then status:SetText(msg) end
+        return false, msg
+    end
+    return postLines(lines, labelText, previewOnly)
 end
 
 local function clearContent()
@@ -183,6 +298,29 @@ local function makeActionRow(parent, y, index, leftText, rightText, rightColor, 
         row:SetScript("OnLeave", hideTooltip)
     end
     return row
+end
+
+local function makeCheckbox(parent, x, y, labelText, checked, onChange, tooltipFn)
+    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    cb:SetSize(24, 24)
+    cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    cb:SetChecked(checked and true or false)
+
+    local lbl = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lbl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+    lbl:SetWidth(182)
+    lbl:SetJustifyH("LEFT")
+    lbl:SetText(labelText)
+    cb.label = lbl
+
+    cb:SetScript("OnClick", function(self)
+        onChange(self:GetChecked() and true or false)
+    end)
+    if tooltipFn then
+        cb:SetScript("OnEnter", function(self) showTooltip(self, tooltipFn) end)
+        cb:SetScript("OnLeave", hideTooltip)
+    end
+    return cb
 end
 
 local function capture(guild)
@@ -256,57 +394,187 @@ local function renderTab(name)
         end)
         capBtn:SetScript("OnLeave", hideTooltip)
 
-        makeDivider(content, -74)
-        makeLabel(content, "Guild Chat Posts", 4, -84, 260, "GameFontNormal")
-        local hint = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        hint:SetPoint("TOPRIGHT", content, "TOPRIGHT", -4, -85)
-        hint:SetTextColor(0.65, 0.62, 0.56)
-        hint:SetText("Left-click: Post /g  ·  Right-click: Preview")
+        makeDivider(content, -72)
+        makeLabel(content, "Guild Chat Composer", 4, -82, 180, "GameFontNormal")
 
-        for i, item in ipairs(POST_ROWS) do
-            local lines = recapLinesFor(item.key)
-            local count = lines and #lines or 0
-            local rightText = count > 0 and (count .. (count == 1 and " part" or " parts")) or "Not synced"
-            local rightColor = count > 0 and { 0.42, 0.88, 0.48 } or { 0.55, 0.55, 0.58 }
-            local key = item.key
-            local rowLabel = item.label
-            local cmdText = item.cmd
+        local st = getComposerState()
+        local comp = syncedComposer()
+        local def = composerDefaults()
 
-            makeActionRow(
-                content,
-                -106 - (i - 1) * 28,
-                i,
-                rowLabel,
-                rightText,
-                rightColor,
-                function()
-                    selectedRecapKey = key
-                    H.PostRecap(key, false)
-                end,
-                function()
-                    selectedRecapKey = key
-                    H.PostRecap(key, true)
-                end,
-                function(tip)
-                    tip:AddLine(rowLabel, 1, 0.88, 0.55)
-                    tip:AddLine("Slash command: " .. cmdText, 0.65, 0.65, 0.68)
-                    local synced = recapLinesFor(key)
-                    if synced then
-                        tip:AddLine(" ")
-                        for _, line in ipairs(synced) do
-                            tip:AddLine("/g " .. tostring(line), 0.25, 1.0, 0.25, true)
-                        end
-                        tip:AddLine(" ")
-                        tip:AddLine("Left-click to post to /g  ·  Right-click to preview locally", 0.75, 0.72, 0.64)
-                    else
-                        tip:AddLine(" ")
-                        tip:AddLine("Not synced yet. Click Sync Now in the desktop app, then /reload.", 0.85, 0.65, 0.45, true)
-                    end
+        -- Preview box created once and reused across tab switches
+        if not previewBox then
+            previewBox = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            previewBox:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -184)
+            previewBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -2, -184)
+            previewBox:SetHeight(148)
+            previewBox:SetBackdrop({
+                bgFile = "Interface\\Buttons\\WHITE8X8",
+                edgeFile = "Interface\\Buttons\\WHITE8X8",
+                edgeSize = 1,
+            })
+            previewBox:SetBackdropColor(0.04, 0.04, 0.06, 0.85)
+            previewBox:SetBackdropBorderColor(0.45, 0.38, 0.24, 0.75)
+
+            scrollFrame = CreateFrame("ScrollFrame", "HelpingHandComposerScroll", previewBox, "UIPanelScrollFrameTemplate")
+            scrollFrame:SetPoint("TOPLEFT", previewBox, "TOPLEFT", 6, -6)
+            scrollFrame:SetPoint("BOTTOMRIGHT", previewBox, "BOTTOMRIGHT", -26, 6)
+
+            scrollChild = CreateFrame("Frame", nil, scrollFrame)
+            scrollChild:SetSize(400, 136)
+            scrollFrame:SetScrollChild(scrollChild)
+
+            previewText = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            previewText:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 2, -2)
+            previewText:SetWidth(394)
+            previewText:SetJustifyH("LEFT")
+            previewText:SetJustifyV("TOP")
+        end
+        previewBox:Show()
+
+        local postBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        postBtn:SetSize(172, 24)
+        postBtn:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -340)
+        postBtn:SetScript("OnClick", function()
+            H.PostComposed(false)
+        end)
+
+        local previewBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        previewBtn:SetSize(126, 24)
+        previewBtn:SetPoint("LEFT", postBtn, "RIGHT", 8, 0)
+        previewBtn:SetText("Preview in chat")
+        previewBtn:SetScript("OnClick", function()
+            H.PostComposed(true)
+        end)
+
+        local resetBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        resetBtn:SetSize(126, 24)
+        resetBtn:SetPoint("LEFT", previewBtn, "RIGHT", 8, 0)
+        resetBtn:SetText("Site defaults")
+        resetBtn:SetScript("OnEnter", function(self)
+            showTooltip(self, function(tip)
+                tip:AddLine("Reset to Site Defaults", 1, 0.88, 0.55)
+                tip:AddLine("Restores checkboxes and timeline to your Guild Master settings from the website.", 0.9, 0.9, 0.9, true)
+            end)
+        end)
+        resetBtn:SetScript("OnLeave", hideTooltip)
+
+        local periodButtons = {}
+        local function refreshPreview()
+            for _, pb in ipairs(periodButtons) do
+                if pb.periodKey == st.days then
+                    pb:LockHighlight()
+                else
+                    pb:UnlockHighlight()
                 end
-            )
+            end
+            local lines = buildComposedLines()
+            if #lines > 0 then
+                local formatted = {}
+                for _, line in ipairs(lines) do
+                    table.insert(formatted, "|cff40ff40/g|r " .. tostring(line))
+                end
+                previewText:SetTextColor(0.25, 1.0, 0.25)
+                previewText:SetText(table.concat(formatted, "\n\n"))
+                postBtn:Enable()
+                postBtn:SetText("Post to /g (" .. #lines .. ( #lines == 1 and " part)" or " parts)"))
+            else
+                previewText:SetTextColor(0.65, 0.62, 0.56)
+                if comp then
+                    previewText:SetText("No sections selected (or no synced data for the selected sections).")
+                else
+                    previewText:SetText("No synced composer data yet. Click Sync Now in the desktop app, then /reload.")
+                end
+                postBtn:Disable()
+                postBtn:SetText("Post to /g (0 parts)")
+            end
+            local h = math.max(136, (previewText:GetStringHeight() or 120) + 12)
+            scrollChild:SetHeight(h)
         end
 
-        status:SetText("Hover any post to preview. Drag HH badge to reposition.")
+        -- Timeline buttons: 24h | 7d | 30d | All
+        local periodX = 242
+        for idx, opt in ipairs(PERIOD_OPTIONS) do
+            local pb = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+            pb:SetSize(48, 20)
+            pb:SetPoint("TOPLEFT", content, "TOPLEFT", periodX + (idx - 1) * 51, -80)
+            pb:SetText(opt.label)
+            pb.periodKey = opt.key
+            pb:SetScript("OnClick", function()
+                st.days = opt.key
+                selectedRecapKey = opt.key
+                refreshPreview()
+            end)
+            periodButtons[idx] = pb
+        end
+
+        local function sectionTooltip(title, sectionLines, emptyHint)
+            return function(tip)
+                tip:AddLine(title, 1, 0.88, 0.55)
+                if type(sectionLines) == "table" and #sectionLines > 0 then
+                    for _, line in ipairs(sectionLines) do
+                        tip:AddLine("/g " .. tostring(line), 0.25, 1.0, 0.25, true)
+                    end
+                else
+                    tip:AddLine(emptyHint or "No synced lines for this section.", 0.75, 0.72, 0.64, true)
+                end
+            end
+        end
+
+        local liqLabel = "Liquidation (" .. tostring(def.liquidationDays or 7) .. "d+)"
+        local cbPrefix = makeCheckbox(content, 2, -106, "Prefix", st.includePrefix, function(v)
+            st.includePrefix = v
+            refreshPreview()
+        end, sectionTooltip("Prefix Message", comp and comp.prefix, "Set a prefix in Guild Master on the website."))
+
+        local cbRecap = makeCheckbox(content, 2, -130, "Activity recap", st.includeRecap, function(v)
+            st.includeRecap = v
+            refreshPreview()
+        end, function(tip)
+            local lines = comp and comp.recap and comp.recap[st.days]
+            sectionTooltip("Activity Recap (" .. recapLabel(st.days) .. ")", lines, "No synced recap for this timeframe.")(tip)
+        end)
+
+        local cbBank = makeCheckbox(content, 2, -154, "Bank treasury", st.includeBank, function(v)
+            st.includeBank = v
+            refreshPreview()
+        end, sectionTooltip("Bank Treasury", comp and comp.bank, "No synced bank treasury data."))
+
+        local cbLiq = makeCheckbox(content, 224, -106, liqLabel, st.includeLiquidation, function(v)
+            st.includeLiquidation = v
+            refreshPreview()
+        end, sectionTooltip("Liquidation Notice (" .. tostring(def.liquidationDays or 7) .. "d+)", comp and comp.liquidation, "No bank items over " .. tostring(def.liquidationDays or 7) .. "d old (excluding mats). Edit threshold & exclusions on the website."))
+
+        local cbLb = makeCheckbox(content, 224, -130, "Leaderboard", st.includeLeaderboard, function(v)
+            st.includeLeaderboard = v
+            refreshPreview()
+        end, sectionTooltip("Guild Leaderboard", comp and comp.leaderboard, "No synced leaderboard data."))
+
+        local cbPostfix = makeCheckbox(content, 224, -154, "Postfix", st.includePostfix, function(v)
+            st.includePostfix = v
+            refreshPreview()
+        end, sectionTooltip("Postfix Message", comp and comp.postfix, "Set a postfix in Guild Master on the website."))
+
+        resetBtn:SetScript("OnClick", function()
+            local d = composerDefaults()
+            st.days = d.days
+            st.includePrefix = d.includePrefix
+            st.includeRecap = d.includeRecap
+            st.includeBank = d.includeBank
+            st.includeLiquidation = d.includeLiquidation
+            st.includeLeaderboard = d.includeLeaderboard
+            st.includePostfix = d.includePostfix
+            cbPrefix:SetChecked(st.includePrefix)
+            cbRecap:SetChecked(st.includeRecap)
+            cbBank:SetChecked(st.includeBank)
+            cbLiq:SetChecked(st.includeLiquidation)
+            cbLb:SetChecked(st.includeLeaderboard)
+            cbPostfix:SetChecked(st.includePostfix)
+            refreshPreview()
+            status:SetText("Reset composer selections to website defaults.")
+        end)
+
+        refreshPreview()
+        status:SetText("Slash: /hh update · /hh recap 7d · /hh leaderboard · Drag HH icon to move.")
     end
 end
 
@@ -408,7 +676,7 @@ end
 local function buildWindow()
     if window then return end
     local f = CreateFrame("Frame", "HelpingHandWindow", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(480, 368)
+    f:SetSize(480, 434)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -467,7 +735,7 @@ function H.Toggle(msg)
     if cmd then cmd = cmd:lower() end
     if cmd == "update" or cmd == "full" then
         local previewOnly = type(arg) == "string" and (arg:lower():find("preview", 1, true) ~= nil or arg:lower():find("test", 1, true) ~= nil)
-        H.PostRecap("full", previewOnly)
+        H.PostComposed(previewOnly)
         return
     end
     if cmd == "leaderboard" or cmd == "lb" then

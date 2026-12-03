@@ -544,6 +544,8 @@ export function buildStatusUpdateParts({
   maxLen = 250,
   bank = [],
   bankAnalytics = null,
+  liquidationDays = 7,
+  liquidationExcludedItemIds = [],
 } = {}) {
   const strip = (lines) =>
     (lines || [])
@@ -554,6 +556,7 @@ export function buildStatusUpdateParts({
     byDays[String(d)] = strip(buildGuildChatHighlights(activityFeed, { guildName, days: d, nowMs, formatCopper, maxLen }));
   }
   const bankTreasury = strip(packGuildChatMessages(buildBankTreasurySegment({ bankAnalytics, formatCopper }), { maxLen }));
+  const liquidation = strip(packGuildChatMessages(buildLiquidationSegment({ bank, nowMs, liquidationDays, excludedItemIds: liquidationExcludedItemIds }), { maxLen }));
   const leaderboard = strip(buildGuildLeaderboardMessages(roster, { guildName, formatCopper, maxLen }));
   const bankItems = [];
   const seenItemIds = new Set();
@@ -573,5 +576,5 @@ export function buildStatusUpdateParts({
     });
   }
   bankItems.sort((a, b) => b.ageDays - a.ageDays || a.name.localeCompare(b.name));
-  return { byDays, bankTreasury, leaderboard, bankItems };
+  return { byDays, bankTreasury, liquidation, leaderboard, bankItems };
 }

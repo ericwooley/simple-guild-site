@@ -24,7 +24,7 @@ import { sanitizeNewsHtml, stripHtmlText } from './sanitizeHtml.mjs';
 import { fetchForeverAhSnapshot, formatCopper, importBankTransactions, loadAhPriceMap, lookupMissingVendorPrices, prefetchVendorPrices, refreshGuildTransactionPrices, resolveGuildAhContext, saveFetchedCatalogItems } from './itemPrices.mjs';
 import { buildShortFeedbackUrl, getOrCreateFeedbackShortUrl, loadCachedFeedbackShortUrls, renderMacroTemplate } from './feedbackLinks.mjs';
 import { rollupDonationTransactions } from './activityRollup.mjs';
-import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug } from './activityHighlights.mjs';
+import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, buildStatusUpdateParts, sanitizeProfilePlug } from './activityHighlights.mjs';
 import { buildBankAnalytics } from './bankAnalytics.mjs';
 const DEFAULT_RECAP_SETTINGS = () => ({ prefix: '', postfix: '', days: 7, includePrefix: true, includeRecap: true, includeBank: true, includeLiquidation: true, liquidationDays: 7, liquidationExcludedItemIds: [], includeLeaderboard: true, includePostfix: true });
 const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,recapSettings:DEFAULT_RECAP_SETTINGS(),news:[],macros:[],designatedBanks:[]});
@@ -1111,6 +1111,16 @@ export async function getGuildRecapData(request) {
   const bank = data.bank ?? [];
   const bankAnalytics = data.bankAnalytics ?? null;
   const stripSlashG = (lines) => (lines || []).map(l => String(l || '').replace(/^\/g\s+/i, '').trim()).filter(Boolean);
+  const parts = buildStatusUpdateParts({
+    activityFeed: data.activityFeed,
+    roster: data.roster,
+    guildName,
+    formatCopper,
+    bank,
+    bankAnalytics,
+    liquidationDays: rs.liquidationDays,
+    liquidationExcludedItemIds: rs.liquidationExcludedItemIds,
+  });
   return {
     ok: true,
     updatedAt: Math.floor(Date.now() / 1000),
@@ -1140,6 +1150,25 @@ export async function getGuildRecapData(request) {
         includeLeaderboard: rs.includeLeaderboard,
         includePostfix: rs.includePostfix,
       })),
+    },
+    composer: {
+      prefix: prefixMessage ? [prefixMessage.replace(/\s+/g, ' ').trim().slice(0, 240)] : [],
+      postfix: postfixMessage ? [postfixMessage.replace(/\s+/g, ' ').trim().slice(0, 240)] : [],
+      separator: '----------------------------------------',
+      recap: parts.byDays,
+      bank: parts.bankTreasury,
+      liquidation: parts.liquidation,
+      leaderboard: parts.leaderboard,
+      defaults: {
+        days: String(rs.days),
+        includePrefix: Boolean(rs.includePrefix),
+        includeRecap: Boolean(rs.includeRecap),
+        includeBank: Boolean(rs.includeBank),
+        includeLiquidation: Boolean(rs.includeLiquidation),
+        includeLeaderboard: Boolean(rs.includeLeaderboard),
+        includePostfix: Boolean(rs.includePostfix),
+        liquidationDays: rs.liquidationDays,
+      },
     },
   };
 }
