@@ -171,17 +171,34 @@ const bankItems = parts.bankItems || [];
       return new Set(ids);
     };
 
-    const buildLiquidationLine = (excludedSet: Set<number>) => {
+    const buildLiquidationLines = (excludedSet: Set<number>): string[] => {
       const rawDays = Math.floor(Number(liqDaysEl?.value || '7'));
       const threshold = Number.isSafeInteger(rawDays) && rawDays >= 1 && rawDays <= 365 ? rawDays : 7;
       const aging = (parts.bankItems || []).filter(it => !excludedSet.has(it.itemId) && it.ageDays >= threshold);
-      if (!aging.length) return '';
-      const shown = aging.slice(0, 6).map(it => {
+      if (!aging.length) return [];
+      const entries = aging.map(it => {
         const meta = [it.requiredLevel ? `Lv${it.requiredLevel}` : null, `${it.ageDays}d`].filter(Boolean).join(', ');
-        return `${it.name} (${meta})`;
+        return clean(`${it.name} (${meta})`);
       });
-      const extra = aging.length > shown.length ? ` (+${aging.length - shown.length} more)` : '';
-      return clean(`Claim before liquidation (${threshold}d+ in bank, ${aging.length}): ${shown.join(', ')}${extra}`);
+      const firstHead = `Claim before liquidation (${threshold}d+ in bank, ${aging.length}): `;
+      const contHead = 'Liquidation (cont): ';
+      const maxBody = 240;
+      const lines: string[] = [];
+      let current = firstHead;
+      let count = 0;
+      for (const entry of entries) {
+        const candidate = count === 0 ? `${current}${entry}` : `${current}, ${entry}`;
+        if (candidate.length <= maxBody || count === 0) {
+          current = candidate;
+          count += 1;
+        } else {
+          lines.push(current);
+          current = `${contHead}${entry}`;
+          count = 1;
+        }
+      }
+      if (count > 0) lines.push(current);
+      return lines;
     };
 
     const buildLines = () => {
@@ -193,8 +210,7 @@ const bankItems = parts.bankItems || [];
         bankLines.push(...parts.bankTreasury);
       }
       if (liqToggle?.checked) {
-        const liqLine = buildLiquidationLine(excludedSet);
-        if (liqLine) bankLines.push(liqLine);
+        bankLines.push(...buildLiquidationLines(excludedSet));
       }
       const mainLines = [...recapLines, ...bankLines];
       const lbLines = lbToggle?.checked ? (parts.leaderboard || []) : [];

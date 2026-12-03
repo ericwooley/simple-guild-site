@@ -166,39 +166,13 @@ function packGuildChatMessages(segments, { prefix = '/g ', maxLen = 250 } = {}) 
     .filter(Boolean);
   if (!cleanSegments.length) return [];
 
-  // Reserve room for optional "(N/M) " part marker when split into multiple messages.
-  const reservePartTag = 8;
-  const bodyLimit = safeLimit - prefix.length - reservePartTag;
-  const rawChunks = [];
-  let current = '';
-
-  const pushSegment = (seg) => {
-    let text = seg;
-    if (text.length > bodyLimit) {
-      text = `${text.slice(0, Math.max(10, bodyLimit - 3)).trim()}...`;
-    }
-    if (!current) {
-      current = text;
-      return;
-    }
-    const sep = ' - ';
-    if (current.length + sep.length + text.length <= bodyLimit) {
-      current = `${current}${sep}${text}`;
-    } else {
-      rawChunks.push(current);
-      current = text;
-    }
-  };
-
-  for (const seg of cleanSegments) pushSegment(seg);
-  if (current) rawChunks.push(current);
-
-  if (rawChunks.length === 1) {
-    const single = `${prefix}${rawChunks[0]}`;
-    return [single.length <= 255 ? single : `${single.slice(0, 252)}...`];
-  }
-  return rawChunks.map((chunk, idx) => {
-    const line = `${prefix}(${idx + 1}/${rawChunks.length}) ${chunk}`;
+  // Keep each logical section/entry on its own clean /g line so guild chat stays easy to scan.
+  const bodyLimit = safeLimit - prefix.length;
+  return cleanSegments.map((seg) => {
+    const body = seg.length > bodyLimit
+      ? `${seg.slice(0, Math.max(10, bodyLimit - 3)).trim()}...`
+      : seg;
+    const line = `${prefix}${body}`;
     return line.length <= 255 ? line : `${line.slice(0, 252)}...`;
   });
 }
@@ -241,12 +215,29 @@ function buildLiquidationSegment({ bank = [], nowMs = Date.now(), liquidationDay
     .sort((a, b) => b.ageDays - a.ageDays || a.name.localeCompare(b.name));
 
   if (!aging.length) return [];
-  const shown = aging.slice(0, 6).map(g => {
+  const entries = aging.map(g => {
     const meta = [g.requiredLevel ? `Lv${g.requiredLevel}` : null, `${g.ageDays}d`].filter(Boolean).join(', ');
     return `${g.name} (${meta})`;
   });
-  const extra = aging.length > shown.length ? ` (+${aging.length - shown.length} more)` : '';
-  return [`Claim before liquidation (${thresholdDays}d+ in bank, ${aging.length}): ${shown.join(', ')}${extra}`];
+  const firstHead = `Claim before liquidation (${thresholdDays}d+ in bank, ${aging.length}): `;
+  const contHead = 'Liquidation (cont): ';
+  const maxBody = 240;
+  const lines = [];
+  let current = firstHead;
+  let itemCount = 0;
+  for (const entry of entries) {
+    const candidate = itemCount === 0 ? `${current}${entry}` : `${current}, ${entry}`;
+    if (candidate.length <= maxBody || itemCount === 0) {
+      current = candidate;
+      itemCount += 1;
+    } else {
+      lines.push(current);
+      current = `${contHead}${entry}`;
+      itemCount = 1;
+    }
+  }
+  if (itemCount > 0) lines.push(current);
+  return lines;
 }
 
 function buildBankHighlightSegments({ bank = [], bankAnalytics = null, nowMs = Date.now(), formatCopper = (v) => `${Number(v || 0)}c`, includeLiquidation = true, liquidationDays = 7, excludedItemIds = [] } = {}) {

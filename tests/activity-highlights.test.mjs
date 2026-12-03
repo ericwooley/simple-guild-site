@@ -233,3 +233,39 @@ test('buildCombinedGuildUpdateMessages wraps recap + separator + leaderboard wit
     assert.ok(msg.length <= 255);
   }
 });
+
+test('buildCombinedGuildUpdateMessages lists all liquidation items across multiple lines without +N more truncation', () => {
+  const nowMs = Date.parse('2026-04-20T12:00:00Z');
+  const bank = Array.from({ length: 14 }, (_, idx) => ({
+    itemId: 5000 + idx,
+    name: `Aged Guild Relic ${idx + 1}`,
+    itemClass: 'Armor',
+    requiredLevel: 20 + idx,
+    inBankSince: '2026-04-05T12:00:00Z',
+  }));
+  const messages = buildCombinedGuildUpdateMessages({
+    activityFeed: [],
+    roster: [],
+    nowMs,
+    bank,
+    includePrefix: false,
+    includeRecap: false,
+    includeBank: false,
+    includeLiquidation: true,
+    liquidationDays: 7,
+    includeLeaderboard: false,
+    includePostfix: false,
+  });
+
+  assert.ok(messages.length >= 2, `Expected liquidation list to wrap onto multiple lines, got ${messages.length}`);
+  const joined = messages.join('\n');
+  assert.ok(!joined.includes('more)'), 'Should not truncate liquidation items with (+N more)');
+  assert.ok(messages[0].includes('Claim before liquidation (7d+ in bank, 14):'));
+  assert.ok(messages[1].includes('Liquidation (cont):'));
+  for (let i = 1; i <= 14; i++) {
+    assert.ok(joined.includes(`Aged Guild Relic ${i} (Lv${19 + i}, 15d)`), `Missing item ${i}`);
+  }
+  for (const msg of messages) {
+    assert.ok(msg.length <= 255);
+  }
+});
