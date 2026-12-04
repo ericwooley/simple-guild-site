@@ -943,11 +943,15 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     const qualityName = meta?.quality ?? (Number.isSafeInteger(item.quality) ? qualityNames[item.quality] ?? null : null);
     const exactKey = `${item.itemId}:${item.suffixId ?? 0}`;
     const donationInfo = itemDonationByExact.get(exactKey) ?? itemDonationById.get(item.itemId) ?? null;
+    const oldestFirstSeen = (item.banks ?? [])
+      .map(b => b.firstSeenAt)
+      .filter(Boolean)
+      .sort((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))[0] ?? null;
     const oldestObserved = (item.banks ?? [])
       .map(b => b.observedAt || b.receivedAt)
       .filter(Boolean)
       .sort((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))[0] ?? null;
-    const inBankSince = donationInfo?.donatedAt ?? oldestObserved;
+    const inBankSince = donationInfo?.donatedAt ?? oldestFirstSeen ?? oldestObserved ?? new Date().toISOString();
     const resolvedName = (!item.name || /^Item #\d+$/.test(item.name)) && meta?.name ? meta.name : item.name;
     return {
       ...item,

@@ -491,7 +491,7 @@ export function visibleBank(state, accountId) {
       const key = itemKey(item);
       const row = grouped.get(key) ?? {...item, itemKey:key, name:item.name ?? `Item ${item.itemId}`, count:0, favorite:(state.favorites[accountId] ?? []).includes(key), banks:[]};
       row.count += item.count;
-      row.banks.push({sourceKind:source.sourceKind ?? 'native', guildTabId:source.guildTabId ?? null, guildTabName:source.guildTabName ?? null, sourceLabel:source.sourceKind === 'guild-bank' ? `Guild bank · ${source.guildTabName || source.name}` : `Bank character · ${source.name}`, name:source.name, realm:source.realm, count:item.count, viewOnly:source.viewOnly, observedAt:source.observedAt ? new Date(source.observedAt * 1000).toISOString() : null, receivedAt:source.receivedAt, complete:source.complete});
+      row.banks.push({sourceKind:source.sourceKind ?? 'native', guildTabId:source.guildTabId ?? null, guildTabName:source.guildTabName ?? null, sourceLabel:source.sourceKind === 'guild-bank' ? `Guild bank · ${source.guildTabName || source.name}` : `Bank character · ${source.name}`, name:source.name, realm:source.realm, count:item.count, viewOnly:source.viewOnly, firstSeenAt:item.firstSeenAt ?? null, observedAt:source.observedAt ? new Date(source.observedAt * 1000).toISOString() : null, receivedAt:source.receivedAt, complete:source.complete});
       grouped.set(key,row);
     }
   }

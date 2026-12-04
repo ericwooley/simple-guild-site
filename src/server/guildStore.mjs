@@ -92,7 +92,7 @@ export async function loadGuildState(db, guildId, guildRow = null, { includeRequ
   const rosterRes = await db.query(`SELECT id, name, slug, realm, level, class_name, guild_rank, guild_rank_index, verified, online, zone, updated_at FROM guild_roster_members WHERE guild_id=$1`, [guildId]);
   const designatedRes = await db.query(`SELECT name, realm FROM guild_designated_banks WHERE guild_id=$1 ORDER BY name ASC`, [guildId]);
   const banksRes = await db.query(`SELECT name, realm, guild_name, view_only, complete, observed_at, captured_at, received_at, source_kind, source_version, view_only_captured_at, stock_changed_at, guild_tab_id, guild_tab_name, money_copper FROM guild_banks WHERE guild_id=$1`, [guildId]);
-  const bankItemsRes = await db.query(`SELECT bank_name, bank_realm, item_id, suffix_id, enchant_id, name, quality, count FROM guild_bank_items WHERE guild_id=$1`, [guildId]);
+  const bankItemsRes = await db.query(`SELECT bank_name, bank_realm, item_id, suffix_id, enchant_id, name, quality, count, first_seen_at FROM guild_bank_items WHERE guild_id=$1`, [guildId]);
   const favsRes = await db.query(`SELECT account_id, item_key FROM guild_bank_favorites WHERE guild_id=$1`, [guildId]);
   const reqsRes = includeRequests
     ? await db.query(`SELECT id, account_id, item_key, item_name, quantity, character_id, character_name, requester_name, status, note, created_at, fulfilled_at, reconciled_at, fulfilled_bank_name, fulfilled_bank_realm FROM guild_bank_requests WHERE guild_id=$1 ORDER BY created_at DESC`, [guildId])
@@ -197,6 +197,7 @@ export async function loadGuildState(db, guildId, guildRow = null, { includeRequ
     const item = { itemId: i.item_id, suffixId: i.suffix_id, enchantId: i.enchant_id, count: i.count };
     if (i.name !== null) item.name = i.name;
     if (i.quality !== null) item.quality = i.quality;
+    if (i.first_seen_at !== null && i.first_seen_at !== undefined) item.firstSeenAt = iso(i.first_seen_at);
     list.push(item);
     itemsByBank.set(key, list);
   }
@@ -457,6 +458,27 @@ export async function saveGuildState(db, guildId, state, opts = {}) {
       );
     }
 
+    // Preserve first_seen_at for already-known items across full bank replacement;
+    // newly discovered unknown items default to now (current UTC timestamp).
+    const existingItemRows = (await db.query(
+      `SELECT bank_name, bank_realm, item_id, suffix_id, enchant_id, first_seen_at FROM guild_bank_items WHERE guild_id=$1`,
+      [guildId]
+    )).rows;
+    const existingFirstSeenExact = new Map();
+    const existingFirstSeenByVariant = new Map();
+    for (const r of existingItemRows) {
+      const ts = iso(r.first_seen_at);
+      if (!ts) continue;
+      const variant = `${r.item_id}:${r.suffix_id ?? 0}:${r.enchant_id ?? 0}`;
+      const exact = `${r.bank_name}\0${r.bank_realm || ''}\0${variant}`;
+      existingFirstSeenExact.set(exact, ts);
+      const prev = existingFirstSeenByVariant.get(variant);
+      if (!prev || Date.parse(ts) < Date.parse(prev)) {
+        existingFirstSeenByVariant.set(variant, ts);
+      }
+    }
+    const nowIso = new Date().toISOString();
+
     await db.query('DELETE FROM guild_banks WHERE guild_id=$1', [guildId]);
     for (const b of state.banks ?? []) {
       await db.query(
@@ -471,12 +493,19 @@ export async function saveGuildState(db, guildId, state, opts = {}) {
         [guildId, b.name, b.realm || '', b.guildName ?? null, Boolean(b.viewOnly), Boolean(b.complete), b.observedAt ?? null, b.capturedAt ?? null, b.receivedAt ?? null, b.sourceKind ?? null, b.sourceVersion ?? null, b.viewOnlyCapturedAt ?? null, b.stockChangedAt ?? null, b.guildTabId ?? null, b.guildTabName ?? null, Number.isSafeInteger(b.moneyCopper) && b.moneyCopper >= 0 ? b.moneyCopper : null]
       );
       for (const item of b.items ?? []) {
+        const variant = `${item.itemId}:${item.suffixId ?? 0}:${item.enchantId ?? 0}`;
+        const exact = `${b.name}\0${b.realm || ''}\0${variant}`;
+        const firstSeenAt = item.firstSeenAt
+          ?? existingFirstSeenExact.get(exact)
+          ?? existingFirstSeenByVariant.get(variant)
+          ?? nowIso;
         await db.query(
-          `INSERT INTO guild_bank_items(guild_id, bank_name, bank_realm, item_id, suffix_id, enchant_id, name, quality, count)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+          `INSERT INTO guild_bank_items(guild_id, bank_name, bank_realm, item_id, suffix_id, enchant_id, name, quality, count, first_seen_at)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
            ON CONFLICT(guild_id, bank_name, bank_realm, item_id, suffix_id, enchant_id) DO UPDATE SET
-             name=excluded.name, quality=excluded.quality, count=excluded.count`,
-          [guildId, b.name, b.realm || '', item.itemId, item.suffixId ?? 0, item.enchantId ?? 0, item.name ?? null, item.quality ?? null, item.count ?? 0]
+             name=excluded.name, quality=excluded.quality, count=excluded.count,
+             first_seen_at=COALESCE(guild_bank_items.first_seen_at, excluded.first_seen_at)`,
+          [guildId, b.name, b.realm || '', item.itemId, item.suffixId ?? 0, item.enchantId ?? 0, item.name ?? null, item.quality ?? null, item.count ?? 0, firstSeenAt]
         );
       }
     }
