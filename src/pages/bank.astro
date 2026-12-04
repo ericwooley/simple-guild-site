@@ -7,12 +7,13 @@ import Requests from '../components/Requests.astro';
 import LocalTime from '../components/LocalTime.astro';
 import Pagination from '../components/Pagination.astro';
 import BankAnalytics from '../components/BankAnalytics.astro';
+import ProfileStatsBadge from '../components/ProfileStatsBadge.astro';
 import { getPortalData } from '../server/service.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 import { formatRelativeAge } from '../server/bankAnalytics.mjs';
 import { rankQualityClass } from '../server/rarity.mjs';
 
-const {account, guild, roster, bank, bankTransactions, guildBankHistory, bankAnalytics, characters, requests, isGuildMaster, permissions} = await getPortalData(Astro.request);
+const {account, guild, roster, bank, bankTransactions, guildBankHistory, bankAnalytics, characters, requests, isGuildMaster, permissions, profileBadges = {}} = await getPortalData(Astro.request);
 const canViewLedger = isGuildMaster || permissions.approveBankRequests || permissions.manageGuildSync;
 const rawTab = Astro.url.searchParams.get('tab');
 const tab = rawTab === 'requests' ? 'requests' : rawTab === 'history' ? 'history' : rawTab === 'shared-history' ? 'shared-history' : rawTab === 'analytics' ? 'analytics' : (rawTab === 'ledger' && canViewLedger ? 'ledger' : 'stock');
@@ -344,7 +345,7 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
                       <dd>
                         {item.donatedByCharacterId
                           ? <a class="profile-link" href={`/character/${encodeURIComponent(item.donatedByCharacterId)}`}>{item.donatedBy}</a>
-                          : item.donatedBy}
+                          : item.donatedBy}<ProfileStatsBadge badge={(item.donatedByCharacterId && profileBadges[item.donatedByCharacterId]) || profileBadges[item.donatedBy?.toLowerCase()]} />
                       </dd>
                     </div>
                   )}
@@ -577,7 +578,7 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
                     <summary class="roster-summary roster-summary-table roster-table-5col">
                       <span class="roster-cell"><LocalTime value={tx.occurredAt} fallback="Unknown" /></span>
                       <span class="roster-cell">{tx.isDonation ? <span class="badge badge-donation">Donation</span> : <span class="badge">{tx.txType}</span>}</span>
-                      <span class="roster-cell">{tx.actorName ? (tx.actorCharacterId ? <a class="profile-link" href={`/character/${encodeURIComponent(tx.actorCharacterId)}`}>{tx.actorName}</a> : tx.actorName) : '—'}</span>
+                      <span class="roster-cell">{tx.actorName ? (<>{tx.actorCharacterId ? <a class="profile-link" href={`/character/${encodeURIComponent(tx.actorCharacterId)}`}>{tx.actorName}</a> : tx.actorName}<ProfileStatsBadge badge={(tx.actorCharacterId && profileBadges[tx.actorCharacterId]) || profileBadges[tx.actorName?.toLowerCase()]} /></>) : '—'}</span>
                       <span class="roster-cell">{tx.txType === 'money-deposit' || tx.txType === 'money-withdraw' ? <span class="donation-value">{tx.moneyFormatted}</span> : `${tx.itemName || `Item #${tx.itemId}`}${tx.quantity > 1 ? ` ×${tx.quantity}` : ''}`}</span>
                       <span class={`roster-cell${tx.totalVendorCopper > 0 ? ' donation-value' : ' roster-cell-muted'}`}>{tx.totalVendorCopper > 0 ? tx.vendorFormatted : '—'}</span>
                     </summary>

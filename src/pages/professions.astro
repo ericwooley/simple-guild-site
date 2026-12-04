@@ -3,10 +3,11 @@ import Layout from '../layouts/Layout.astro';
 import SignInGate from '../components/SignInGate.astro';
 import ActionForm from '../components/ActionForm.astro';
 import Pagination from '../components/Pagination.astro';
+import ProfileStatsBadge from '../components/ProfileStatsBadge.astro';
 import { getPortalData } from '../server/service.mjs';
 import { professionColumnList, professionCap } from '../server/professionSlots.mjs';
 import { professionQualityClass } from '../server/rarity.mjs';
-const {account, guild, professions, characters, isGuildMaster, permissions} = await getPortalData(Astro.request);
+const {account, guild, professions, characters, isGuildMaster, permissions, profileBadges = {}} = await getPortalData(Astro.request);
 const q = Astro.url.searchParams.get('q')?.trim() || '';
 const ql = q.toLowerCase();
 const selectedProfession = Astro.url.searchParams.get('profession')?.trim() || '';
@@ -203,7 +204,7 @@ const buildUrl = (overrides: Record<string, string | null>) => {
                 {recipe.crafters.map(crafter => (
                   <div class="crafter-row">
                     <div>
-                      <a class="profile-link" href={`/character/${encodeURIComponent(crafter.characterId)}`}><strong>{crafter.characterName}</strong></a>
+                      <a class="profile-link" href={`/character/${encodeURIComponent(crafter.characterId)}`}><strong>{crafter.characterName}</strong></a><ProfileStatsBadge badge={profileBadges[crafter.characterId] || profileBadges[crafter.characterName?.toLowerCase()]} />
                       <span class={`crafter-meta ${crafter.rank !== null ? professionQualityClass(crafter.rank, professionCap(recipe.professionName, crafter.maxRank, crafter.rank)) : ''}`}>{crafter.rank !== null ? `${crafter.rank} / ${professionCap(recipe.professionName, crafter.maxRank, crafter.rank)}` : ''}</span>
                     </div>
                     <div class="badges">

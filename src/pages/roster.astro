@@ -3,6 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import SignInGate from '../components/SignInGate.astro';
 import LocalTime from '../components/LocalTime.astro';
 import Pagination from '../components/Pagination.astro';
+import ProfileStatsBadge from '../components/ProfileStatsBadge.astro';
 import { getPortalData } from '../server/service.mjs';
 import { professionColumnList, professionCap } from '../server/professionSlots.mjs';
 import { levelQualityClass, professionQualityClass, rankQualityClass } from '../server/rarity.mjs';
@@ -170,7 +171,7 @@ const pageUrl = (p: number) => {
               {member.avatarUrl && (
                 <img class="char-avatar" src={member.avatarUrl} alt="" width="28" height="28" loading="lazy" decoding="async" />
               )}
-              <strong class="roster-name">{member.name}</strong>
+              <strong class="roster-name">{member.name}</strong><ProfileStatsBadge badge={member.profileBadge} />
               {member.className && <span class="roster-meta">{member.className}</span>}
               {member.titles.map(title => <span class="badge">{title}</span>)}
             </div>

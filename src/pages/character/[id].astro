@@ -6,6 +6,7 @@ import ActionForm from '../../components/ActionForm.astro';
 import LocalTime from '../../components/LocalTime.astro';
 import ActivityItem from '../../components/ActivityItem.astro';
 import Pagination from '../../components/Pagination.astro';
+import ProfileStatsBadge from '../../components/ProfileStatsBadge.astro';
 import { getPortalData } from '../../server/service.mjs';
 import { getPool } from '../../server/db.mjs';
 import { buildShortFeedbackUrl, loadCachedFeedbackShortUrls } from '../../server/feedbackLinks.mjs';
@@ -103,7 +104,7 @@ const profileReviewLink = profile && guild
 ---
 <Layout title={profile ? profile.name : 'Character profile'} account={account} guild={guild} characters={characters} isGuildMaster={isGuildMaster}>
   <div class="page-heading">
-    <h1>{profile ? profile.name : 'Character profile'}</h1>
+    <h1>{profile ? profile.name : 'Character profile'}{profile?.profileBadge && <ProfileStatsBadge badge={profile.profileBadge} />}</h1>
     <div class="row-actions">
       {account && profileReviewLink && <button type="button" class="btn-subtle" data-copy-text={profileReviewLink} data-short-review-character={!profileCachedShortUrl && profile ? profile.id : undefined}>Copy review link</button>}
       <a class="text-link" href="/roster">Back to roster</a>

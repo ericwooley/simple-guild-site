@@ -636,3 +636,23 @@ progress.quality-legendary::-moz-progress-bar { background: #ff9c2a; }
 @media (max-width: 760px) {
   .mobile-test-status { display: block; padding: 5px 12px; border-top: 1px solid #57462d; color: #e6cd97; background: #312719; text-align: center; font: 500 12px/1.5 system-ui,sans-serif; }
 }
+
+.profile-stats-badge {
+  display: inline-flex;
+  align-items: baseline;
+  margin-left: 0.35em;
+  font-size: 0.85em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+.profile-stats-badge .psb-punct {
+  color: #8f8470;
+  font-weight: 400;
+}
+.page-heading h1 .profile-stats-badge {
+  font-size: 0.56em;
+  vertical-align: middle;
+  margin-left: 0.45em;
+}

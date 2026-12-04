@@ -1,6 +1,7 @@
 ---
 import ActionForm from './ActionForm.astro';
 import LocalTime from './LocalTime.astro';
+import ProfileStatsBadge from './ProfileStatsBadge.astro';
 import { tokenizePlugText } from '../server/activityHighlights.mjs';
 const { entry, showDelete = false } = Astro.props;
 const plugs: Array<{ name: string; characterId: string | null; text: string }> = Array.isArray(entry.plugs) ? entry.plugs : [];
@@ -44,7 +45,7 @@ const badgeByType: Record<string, string> = {
         {entry.actorAvatarUrl && <img class="char-avatar char-avatar-sm" src={entry.actorAvatarUrl} alt="" width="22" height="22" loading="lazy" decoding="async" />}
         {entry.actorCharacterId
           ? <a class="profile-link" href={`/character/${encodeURIComponent(entry.actorCharacterId)}`}><strong>{entry.actorName}</strong></a>
-          : <strong>{entry.actorName}</strong>}
+          : <strong>{entry.actorName}</strong>}<ProfileStatsBadge badge={entry.actorBadge} />
         <span class="activity-verb">donated</span>
         {isRollup ? (
           <>
@@ -112,7 +113,7 @@ const badgeByType: Record<string, string> = {
           <>
             {entry.actorCharacterId
               ? <a class="profile-link" href={`/character/${encodeURIComponent(entry.actorCharacterId)}`}><strong>{entry.actorName}</strong></a>
-              : <strong>{entry.actorName}</strong>}
+              : <strong>{entry.actorName}</strong>}<ProfileStatsBadge badge={entry.actorBadge} />
             <span class="activity-verb">’s request for</span>
             <strong>{entry.itemName || `Item #${entry.itemId}`}</strong>{entry.quantity > 1 && <span class="activity-verb">×{entry.quantity}</span>}
             {entry.bankName && <span class="activity-verb">from {entry.bankName}</span>}
@@ -122,7 +123,7 @@ const badgeByType: Record<string, string> = {
           <>
             {entry.actorCharacterId
               ? <a class="profile-link" href={`/character/${encodeURIComponent(entry.actorCharacterId)}`}><strong>{entry.actorName}</strong></a>
-              : <strong>{entry.actorName}</strong>}
+              : <strong>{entry.actorName}</strong>}<ProfileStatsBadge badge={entry.actorBadge} />
             <span class="activity-verb">{verbByType[entry.txType] || entry.txType}</span>
             {entry.txType === 'money-withdraw' || entry.txType === 'money-deposit'
               ? <strong class="donation-value">{entry.moneyFormatted}</strong>
@@ -150,12 +151,12 @@ const badgeByType: Record<string, string> = {
           {entry.actorAvatarUrl && <img class="char-avatar char-avatar-sm" src={entry.actorAvatarUrl} alt="" width="22" height="22" loading="lazy" decoding="async" />}
           {entry.authorCharacterId
             ? <a class="profile-link" href={`/character/${encodeURIComponent(entry.authorCharacterId)}`}><strong>{entry.authorName}</strong></a>
-            : <strong>{entry.authorName}</strong>}
+            : <strong>{entry.authorName}</strong>}<ProfileStatsBadge badge={entry.authorBadge || entry.actorBadge} />
           <span class="activity-verb">thanked</span>
-          {recipients.map((r: { characterId: string; characterName: string }, idx: number) => (
+          {recipients.map((r: { characterId: string; characterName: string; badge?: any }, idx: number) => (
             <>
               {idx > 0 && <span class="activity-verb">{idx === recipients.length - 1 ? (recipients.length > 2 ? ', and' : ' and') : ','}</span>}
-              <a class="profile-link" href={`/character/${encodeURIComponent(r.characterId)}`}><strong>{r.characterName}</strong></a>
+              <a class="profile-link" href={`/character/${encodeURIComponent(r.characterId)}`}><strong>{r.characterName}</strong></a><ProfileStatsBadge badge={r.badge} />
             </>
           ))}
         </div>

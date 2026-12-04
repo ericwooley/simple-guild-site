@@ -1,0 +1,37 @@
+---
+export interface ProfileBadgeData {
+  rep: number;
+  repQualityClass: string;
+  net: string;
+  netNeg: boolean;
+  donated: string;
+  donatedQualityClass: string;
+  standing: string;
+}
+
+interface Props {
+  badge?: ProfileBadgeData | null;
+}
+
+const { badge } = Astro.props;
+const rep = Number(badge?.rep) || 0;
+const hasNet = Boolean(badge?.net);
+const hasDonated = Boolean(badge?.donated);
+const show = Boolean(badge && (rep > 0 || hasNet || hasDonated));
+const amountText = hasNet ? badge!.net : (hasDonated ? badge!.donated : '');
+const repClass = rep > 0 ? (badge!.repQualityClass || 'quality-common') : 'quality-poor';
+const amountClass = hasNet
+  ? (badge!.netNeg ? 'withdraw-value' : (badge!.donatedQualityClass || 'quality-uncommon'))
+  : (badge!.donatedQualityClass || 'quality-uncommon');
+const tooltipParts: string[] = [];
+if (badge) {
+  tooltipParts.push(badge.standing || `${rep} rep`);
+  if (hasNet) tooltipParts.push(`Net ${badge.net}`);
+  else if (hasDonated) tooltipParts.push(`Donated ${badge.donated}`);
+}
+---
+{show && (
+  <span class="profile-stats-badge" title={tooltipParts.join(' · ')}>
+    <span class="psb-punct">[</span><span class={repClass}>{rep}</span>{amountText && <><span class="psb-punct"> · </span><span class={amountClass}>{amountText}</span></>}<span class="psb-punct">]</span>
+  </span>
+)}

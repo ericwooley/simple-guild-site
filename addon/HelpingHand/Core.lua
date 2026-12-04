@@ -148,9 +148,10 @@ local function scanContainers(bagIds)
             itemId = itemId or parsedId
             if type(itemId) == "number" and itemId > 0 and type(count) == "number" and count > 0 then
                 local name, metaQ, vp = itemMeta(itemId)
+                local linkName = type(link) == "string" and link:match("%[(.-)%]") or nil
                 out[#out + 1] = {
                     itemId = math.floor(itemId), suffixId = suffix, enchantId = enchant,
-                    count = math.floor(count), name = name or ("Item #" .. math.floor(itemId)),
+                    count = math.floor(count), name = name or linkName or ("Item #" .. math.floor(itemId)),
                     quality = quality or metaQ, vendorPrice = vp
                 }
             end

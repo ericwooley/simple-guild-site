@@ -22,9 +22,19 @@ local function itemFromLink(link, count)
     for field in (value .. ":"):gmatch("([^:]*):") do parts[#parts + 1] = field end
     local id = tonumber(parts[1])
     if not id or id < 1 then return nil end
-    local name, _, quality = H.Call(GetItemInfo, link)
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local name, _, quality
+    if type(getInfo) == "function" then
+        name, _, quality = H.Call(getInfo, link)
+    end
+    if not name or name == "" then
+        name = link:match("%[(.-)%]")
+    end
+    if (not name or name == "") and C_Item and type(C_Item.GetItemNameByID) == "function" then
+        name = H.Call(C_Item.GetItemNameByID, id)
+    end
     return {itemId = id, suffixId = tonumber(parts[7]) or 0, enchantId = tonumber(parts[2]) or 0,
-        count = count, name = name or ("Item #" .. id), quality = quality}
+        count = count, name = (type(name) == "string" and name ~= "" and name) or ("Item #" .. id), quality = quality}
 end
 
 function H.ReadGuildBankTab(tab)

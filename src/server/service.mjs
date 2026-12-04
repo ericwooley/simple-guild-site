@@ -709,6 +709,58 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
   });
   const rosterIdByNorm = new Map(output.roster.map(m => [normalize(m.name), m.id]));
   const rosterById = new Map(output.roster.map(m => [m.id, m]));
+  const compactBadgeGold = (copper, signed = false) => {
+    const raw = Math.trunc(Number(copper) || 0);
+    if (raw === 0) return '';
+    const sign = raw < 0 ? '-' : (signed ? '+' : '');
+    const c = Math.abs(raw);
+    const g = Math.floor(c / 10000);
+    const s = Math.floor((c % 10000) / 100);
+    if (g >= 1) return `${sign}${g}g`;
+    if (s >= 1) return `${sign}${s}s`;
+    return `${sign}${c}c`;
+  };
+  const rolledBadgeTotals = new Map();
+  for (const m of output.roster) {
+    if (m.isBankAlt) continue;
+    const key = m.primaryCharacter?.id || m.id;
+    if (!key) continue;
+    const prev = rolledBadgeTotals.get(key) ?? { rep: 0, donatedCopper: 0, netCopper: 0, hasNet: false };
+    prev.rep += Number(m.reputationCount) || 0;
+    prev.donatedCopper += Number(m.donatedCopper) || 0;
+    if (typeof m.netContributionCopper === 'number') {
+      prev.netCopper += m.netContributionCopper;
+      prev.hasNet = true;
+    }
+    rolledBadgeTotals.set(key, prev);
+  }
+  const badgePositiveReps = [...rolledBadgeTotals.values()].map(v => v.rep).filter(v => v > 0);
+  const badgePositiveDonations = [...rolledBadgeTotals.values()].map(v => v.donatedCopper).filter(v => v > 0);
+  const profileBadges = {};
+  for (const m of output.roster) {
+    if (m.isBankAlt) continue;
+    const key = m.primaryCharacter?.id || m.id;
+    const rolled = key ? rolledBadgeTotals.get(key) : null;
+    const totalRep = rolled ? rolled.rep : (Number(m.reputationCount) || 0);
+    const totalDonated = rolled ? rolled.donatedCopper : (Number(m.donatedCopper) || 0);
+    const hasNet = rolled ? rolled.hasNet : (typeof m.netContributionCopper === 'number');
+    const totalNet = rolled && rolled.hasNet ? rolled.netCopper : (typeof m.netContributionCopper === 'number' ? m.netContributionCopper : totalDonated);
+    const badge = {
+      rep: totalRep,
+      repQualityClass: totalRep > 0 ? percentileQualityClass(totalRep, badgePositiveReps) : 'quality-poor',
+      net: hasNet ? compactBadgeGold(totalNet, true) : '',
+      netNeg: hasNet && totalNet < 0,
+      donated: compactBadgeGold(totalDonated, false),
+      donatedQualityClass: totalDonated > 0 ? percentileQualityClass(totalDonated, badgePositiveDonations) : 'quality-poor',
+      standing: totalRep > 0 ? (reputationStanding(totalRep)?.label || m.reputation?.label || 'Neutral') : 'Neutral',
+    };
+    m.profileBadge = badge;
+    if (m.id) profileBadges[m.id] = badge;
+    const normKey = normalize(m.name);
+    if (normKey) profileBadges[normKey] = badge;
+  }
+  output.profileBadges = profileBadges;
+  const badgeFor = (charId, name) => (charId && profileBadges[charId]) || (name && profileBadges[normalize(name)]) || null;
   const resolveDonationAttribution = (rawName, rawCharId = null) => {
     const matchedCharId = rawCharId || (rawName ? (rosterIdByNorm.get(normalize(rawName)) ?? null) : null);
     const ownerAccountId = (matchedCharId ? accountIdByCharId.get(matchedCharId) : null)
@@ -739,14 +791,31 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     };
   };
   const txRows = (await getPool().query(
-    `SELECT id, tx_type AS "txType", bank_name AS "bankName", actor_name AS "actorName", item_id AS "itemId", suffix_id AS "suffixId", item_name AS "itemName", quantity, money_copper AS "moneyCopper", unit_vendor_copper AS "unitVendorCopper", total_vendor_copper::text AS "totalVendorCopper", is_donation AS "isDonation", note, occurred_at AS "occurredAt"
-     FROM guild_bank_transactions
-     WHERE guild_id=$1
-       AND ($2::boolean OR tx_type NOT IN ('requested','cancelled','reopened'))
-     ORDER BY occurred_at DESC, id ASC
+    `SELECT t.id, t.tx_type AS "txType", t.bank_name AS "bankName", t.actor_name AS "actorName", t.item_id AS "itemId", t.suffix_id AS "suffixId",
+            CASE
+              WHEN (t.item_name IS NULL OR btrim(t.item_name) = '' OR t.item_name ~ '^Item #[0-9]+$')
+                   AND ic.name IS NOT NULL AND btrim(ic.name) <> '' AND ic.name !~ '^Item #[0-9]+$'
+              THEN ic.name
+              ELSE t.item_name
+            END AS "itemName",
+            t.quantity, t.money_copper AS "moneyCopper", t.unit_vendor_copper AS "unitVendorCopper", t.total_vendor_copper::text AS "totalVendorCopper", t.is_donation AS "isDonation", t.note, t.occurred_at AS "occurredAt"
+     FROM guild_bank_transactions t
+     LEFT JOIN item_catalog ic ON ic.item_id = t.item_id
+     WHERE t.guild_id=$1
+       AND ($2::boolean OR t.tx_type NOT IN ('requested','cancelled','reopened'))
+     ORDER BY t.occurred_at DESC, t.id ASC
      LIMIT 300`,
     [guild.id, Boolean(access.permissions.approveBankRequests)]
   )).rows;
+  const unresolvedTxItemIds = [...new Set(
+    txRows
+      .filter(t => t.itemId && (!t.itemName || /^Item #\d+$/.test(t.itemName)))
+      .map(t => Number(t.itemId))
+      .filter(id => Number.isSafeInteger(id) && id > 0)
+  )];
+  if (unresolvedTxItemIds.length) {
+    lookupMissingVendorPrices(getPool(), unresolvedTxItemIds, guild.region).catch(() => {});
+  }
   output.bankTransactions = txRows.map(t => ({
     ...t,
     note: (access.permissions.approveBankRequests || t.isDonation) ? t.note : null,
@@ -841,6 +910,14 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     actorAvatarUrl: entry.kind === 'commendation'
       ? avatarFor(entry.authorCharacterId, entry.authorName)
       : avatarFor(entry.actorCharacterId, entry.actorName),
+    actorBadge: entry.kind === 'commendation'
+      ? badgeFor(entry.authorCharacterId, entry.authorName)
+      : badgeFor(entry.actorCharacterId, entry.actorName),
+    ...(entry.kind === 'commendation' ? {
+      authorBadge: badgeFor(entry.authorCharacterId, entry.authorName),
+      recipients: (entry.recipients?.length ? entry.recipients : [{ characterId: entry.characterId, characterName: entry.characterName }])
+        .map(r => ({ ...r, badge: badgeFor(r.characterId, r.characterName) })),
+    } : {}),
     plugs: plugsForEntry(entry),
   }))
     .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
