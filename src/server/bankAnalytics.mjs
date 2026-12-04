@@ -26,6 +26,7 @@ export function buildBankAnalytics({
   bank = [],
   bankTransactions = [],
   bankCashCopper = null,
+  cashSources = [],
   valueSnapshots = [],
   nowMs = Date.now(),
 } = {}) {
@@ -160,6 +161,8 @@ export function buildBankAnalytics({
       cashCopper,
       cashFormatted: formatCopper(cashCopper),
       cashEstimated: !hasDirectCash,
+      hasCashData: hasDirectCash || cashCopper > 0,
+      cashSources: (cashSources || []).filter(s => s && Number(s.copper) > 0),
       itemValueCopper,
       itemValueFormatted: formatCopper(itemValueCopper),
       vendorValueCopper,

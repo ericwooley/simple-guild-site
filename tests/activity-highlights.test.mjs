@@ -133,6 +133,10 @@ test('buildGuildChatHighlights includes bank gold status and items over liquidat
       summary: {
         hasCashData: true,
         cashCopper: 420000,
+        cashSources: [
+          { label: 'vault', copper: 300000 },
+          { label: 'Linda Helpinghand', copper: 120000 },
+        ],
         itemValueCopper: 1250000,
         uniqueItems: 18,
       },
@@ -145,7 +149,7 @@ test('buildGuildChatHighlights includes bank gold status and items over liquidat
     ],
   });
   const combined = messages.join(' ');
-  assert.ok(combined.includes('Guild bank: 42g gold, 125g in items, 18 unique'));
+  assert.ok(combined.includes('Guild bank: 42g gold (30g vault, 12g Linda Helpinghand), 125g in items, 18 unique'));
   assert.ok(combined.includes('Claim before liquidation (7d+ in bank, 2):'));
   assert.ok(combined.includes('Green Iron Hauberk (Lv24)'));
   assert.ok(combined.includes('Wicked Dagger (Lv19)'));

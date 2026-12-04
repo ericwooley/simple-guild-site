@@ -1055,6 +1055,14 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
   const bankCashCopper = directCashBanks.length > 0
     ? directCashBanks.reduce((sum, b) => sum + b.moneyCopper, 0)
     : null;
+  const vaultCashCopper = directCashBanks.filter(b => b.sourceKind === 'guild-bank').reduce((sum, b) => sum + b.moneyCopper, 0);
+  const cashSources = [];
+  if (vaultCashCopper > 0) cashSources.push({ label: 'vault', copper: vaultCashCopper });
+  for (const b of directCashBanks) {
+    if (b.sourceKind !== 'guild-bank' && b.moneyCopper > 0) {
+      cashSources.push({ label: b.name, copper: b.moneyCopper });
+    }
+  }
   let valueSnapshots = [];
   try {
     valueSnapshots = (await getPool().query(
@@ -1076,6 +1084,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     bank: output.bank,
     bankTransactions: output.bankTransactions.filter(t => !(t.actorName && bankAltNorms.has(normalize(t.actorName)))),
     bankCashCopper,
+    cashSources,
     valueSnapshots,
   });
   if (output.bankAnalytics.summary.totalValueCopper > 0) {
@@ -1416,8 +1425,8 @@ export async function getGuildAddonData(request) {
   const liquidationCount = bank.filter(it => it.liq).length;
   const ba = data.bankAnalytics ?? null;
   const summary = {
-    bankGold: ba?.totalBankMoneyCopper > 0 ? formatCopper(ba.totalBankMoneyCopper) : '',
-    bankValue: ba?.totalItemValueCopper > 0 ? formatCopper(ba.totalItemValueCopper) : '',
+    bankGold: ba?.summary?.cashCopper > 0 ? formatCopper(ba.summary.cashCopper) : '',
+    bankValue: ba?.summary?.itemValueCopper > 0 ? formatCopper(ba.summary.itemValueCopper) : '',
     uniqueItems: bank.length,
     liquidationDays: liqDays,
     liquidationCount,

@@ -479,8 +479,26 @@ export async function saveGuildState(db, guildId, state, opts = {}) {
     }
     const nowIso = new Date().toISOString();
 
+    // Preserve last-known money_copper per bank source across full bank replacement
+    // (e.g. when syncing from a non-bank character, don't wipe the bank alt's gold).
+    const existingBankRows = (await db.query(
+      `SELECT name, realm, money_copper FROM guild_banks WHERE guild_id=$1 AND money_copper IS NOT NULL`,
+      [guildId]
+    )).rows;
+    const existingBankMoney = new Map();
+    for (const r of existingBankRows) {
+      const m = Number(r.money_copper);
+      if (Number.isSafeInteger(m) && m >= 0) {
+        existingBankMoney.set(`${r.name}\0${r.realm || ''}`, m);
+      }
+    }
+
     await db.query('DELETE FROM guild_banks WHERE guild_id=$1', [guildId]);
     for (const b of state.banks ?? []) {
+      const bankKey = `${b.name}\0${b.realm || ''}`;
+      const resolvedMoney = Number.isSafeInteger(b.moneyCopper) && b.moneyCopper >= 0
+        ? b.moneyCopper
+        : (existingBankMoney.get(bankKey) ?? null);
       await db.query(
         `INSERT INTO guild_banks(guild_id, name, realm, guild_name, view_only, complete, observed_at, captured_at, received_at, source_kind, source_version, view_only_captured_at, stock_changed_at, guild_tab_id, guild_tab_name, money_copper)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
@@ -490,7 +508,7 @@ export async function saveGuildState(db, guildId, state, opts = {}) {
            source_kind=excluded.source_kind, source_version=excluded.source_version, view_only_captured_at=excluded.view_only_captured_at,
            stock_changed_at=excluded.stock_changed_at, guild_tab_id=excluded.guild_tab_id, guild_tab_name=excluded.guild_tab_name,
            money_copper=COALESCE(excluded.money_copper, guild_banks.money_copper)`,
-        [guildId, b.name, b.realm || '', b.guildName ?? null, Boolean(b.viewOnly), Boolean(b.complete), b.observedAt ?? null, b.capturedAt ?? null, b.receivedAt ?? null, b.sourceKind ?? null, b.sourceVersion ?? null, b.viewOnlyCapturedAt ?? null, b.stockChangedAt ?? null, b.guildTabId ?? null, b.guildTabName ?? null, Number.isSafeInteger(b.moneyCopper) && b.moneyCopper >= 0 ? b.moneyCopper : null]
+        [guildId, b.name, b.realm || '', b.guildName ?? null, Boolean(b.viewOnly), Boolean(b.complete), b.observedAt ?? null, b.capturedAt ?? null, b.receivedAt ?? null, b.sourceKind ?? null, b.sourceVersion ?? null, b.viewOnlyCapturedAt ?? null, b.stockChangedAt ?? null, b.guildTabId ?? null, b.guildTabName ?? null, resolvedMoney]
       );
       for (const item of b.items ?? []) {
         const variant = `${item.itemId}:${item.suffixId ?? 0}:${item.enchantId ?? 0}`;

@@ -227,6 +227,12 @@ function H.Banks(guildName, realm, roster)
                     -- sourceKind="ultimate-bank" so its public view enforces hidden-item & view-only rules immediately.
                     local currentId = H.Identity()
                     local liveMoney = nil
+                    local nativeRec = type(HelpingHandDB) == "table" and type(HelpingHandDB.nativeBanks) == "table"
+                        and type(HelpingHandDB.nativeBanks[guildName]) == "table"
+                        and HelpingHandDB.nativeBanks[guildName][member.name] or nil
+                    if type(nativeRec) == "table" and integer(nativeRec.moneyCopper) and nativeRec.moneyCopper >= 0 then
+                        liveMoney = nativeRec.moneyCopper
+                    end
                     if currentId and text(currentId.name) and currentId.name:lower() == key and GetMoney then
                         local m = H.Call(GetMoney)
                         if integer(m) and m >= 0 then liveMoney = m end

@@ -186,9 +186,19 @@ function compactChatCopper(copper) {
 
 function buildBankTreasurySegment({ bankAnalytics = null } = {}) {
   const summary = bankAnalytics?.summary;
-  if (summary && (summary.hasCashData || summary.itemValueCopper > 0 || summary.uniqueItems > 0)) {
+  const hasCash = Boolean(summary && (summary.hasCashData || summary.cashEstimated === false || (Number(summary.cashCopper) || 0) > 0));
+  if (summary && (hasCash || summary.itemValueCopper > 0 || summary.uniqueItems > 0)) {
     const parts = [];
-    if (summary.hasCashData) parts.push(`${compactChatCopper(summary.cashCopper)} gold`);
+    if (hasCash) {
+      const totalGold = `${compactChatCopper(summary.cashCopper)} gold`;
+      const sources = Array.isArray(summary.cashSources) ? summary.cashSources.filter(s => s && Number(s.copper) > 0) : [];
+      if (sources.length > 1) {
+        const breakdown = sources.map(s => `${compactChatCopper(s.copper)} ${s.label}`).join(', ');
+        parts.push(`${totalGold} (${breakdown})`);
+      } else {
+        parts.push(totalGold);
+      }
+    }
     if (summary.itemValueCopper > 0) parts.push(`${compactChatCopper(summary.itemValueCopper)} in items`);
     if (summary.uniqueItems > 0) parts.push(`${summary.uniqueItems} unique`);
     if (parts.length) {
