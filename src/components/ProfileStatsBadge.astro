@@ -17,17 +17,18 @@ const { badge } = Astro.props;
 const rep = Number(badge?.rep) || 0;
 const hasNet = Boolean(badge?.net);
 const hasDonated = Boolean(badge?.donated);
-const show = Boolean(badge && (rep > 0 || hasNet || hasDonated));
-const amountText = hasNet ? badge!.net : (hasDonated ? badge!.donated : '');
+const show = Boolean(badge);
+const amountText = hasNet ? badge!.net : (hasDonated ? badge!.donated : '0g');
 const repClass = rep > 0 ? (badge!.repQualityClass || 'quality-common') : 'quality-poor';
 const amountClass = hasNet
   ? (badge!.netNeg ? 'withdraw-value' : (badge!.donatedQualityClass || 'quality-uncommon'))
-  : (badge!.donatedQualityClass || 'quality-uncommon');
+  : (hasDonated ? (badge!.donatedQualityClass || 'quality-uncommon') : 'quality-poor');
 const tooltipParts: string[] = [];
 if (badge) {
   tooltipParts.push(badge.standing || `${rep} rep`);
   if (hasNet) tooltipParts.push(`Net ${badge.net}`);
   else if (hasDonated) tooltipParts.push(`Donated ${badge.donated}`);
+  else tooltipParts.push('Net 0g');
 }
 ---
 {show && (
