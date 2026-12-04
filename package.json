@@ -9,7 +9,7 @@
   "packageManager": "pnpm@11.20.0",
   "scripts": {
     "dev": "node --env-file-if-exists=.env node_modules/astro/bin/astro.mjs dev --host 127.0.0.1 --port 4321",
-    "build": "python3 scripts/package-addon.py && astro build",
+    "build": "node scripts/package-addon.mjs && astro build",
     "test": "node --test tests/*.test.mjs",
     "test:addon": "python3 scripts/test-addon-readers.py",
     "preview": "node --env-file-if-exists=.env node_modules/astro/bin/astro.mjs preview --host 127.0.0.1 --port 4321",
@@ -20,7 +20,7 @@
     "db:seed": "node --env-file-if-exists=.env scripts/db-seed.mjs",
     "test:e2e": "node --env-file-if-exists=.env node_modules/@playwright/test/cli.js test",
     "test:addon:app": "python3 scripts/test-helping-hand-addon.py",
-    "addon:package": "python3 scripts/package-addon.py",
+    "addon:package": "node scripts/package-addon.mjs",
     "setup:local": "node scripts/setup-local.mjs",
     "test:db": "RUN_DB_TESTS=1 node --env-file-if-exists=.env --test tests/server-integration.test.mjs",
     "desktop:dev": "cd desktop && CGO_LDFLAGS=\"-framework UniformTypeIdentifiers\" go run -tags desktop,dev .",
