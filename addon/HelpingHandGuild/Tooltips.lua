@@ -18,11 +18,24 @@ local function findBankMatch(itemId, suffixId, enchantId)
             return list[1], list[1].count or 0
         end
         local total = 0
+        local maxAge = nil
+        local anyLiq = false
         for _, it in ipairs(list) do
             total = total + (tonumber(it.count) or 0)
+            if type(it.ageDays) == "number" and (not maxAge or it.ageDays > maxAge) then
+                maxAge = it.ageDays
+            end
+            if it.liq == true then
+                anyLiq = true
+            end
         end
         if total > 0 then
-            return { count = total, loc = #list > 1 and (#list .. " variants") or (list[1].loc or "") }, total
+            return {
+                count = total,
+                loc = #list > 1 and (#list .. " variants") or (list[1].loc or ""),
+                ageDays = maxAge,
+                liq = anyLiq,
+            }, total
         end
     end
     return nil, 0
@@ -49,6 +62,36 @@ local function onItemTooltip(tooltip)
             "|cffd4af55Guild Bank:|r",
             "|cffffffff" .. tostring(bankItem.count or 0) .. " in stock" .. loc .. "|r"
         )
+        local d = G.Data()
+        local liqDays = (type(d.summary) == "table" and tonumber(d.summary.liquidationDays)) or 7
+        local hasExplicitLiq = (type(d.summary) == "table" and type(d.summary.liquidationCount) == "number")
+        local age = type(bankItem.ageDays) == "number" and bankItem.ageDays or nil
+        local isExpired = false
+        if hasExplicitLiq then
+            isExpired = bankItem.liq == true
+        elseif age ~= nil then
+            isExpired = age >= liqDays
+        end
+        if isExpired then
+            local ageLabel = age and G.FormatAge(age) or (liqDays .. "d+")
+            tooltip:AddDoubleLine(
+                "|cffff6b57Liquidation:|r",
+                "|cffffc040EXPIRED (" .. ageLabel .. " / " .. liqDays .. "d+)|r"
+            )
+        elseif age ~= nil then
+            local ageLabel = G.FormatAge(age)
+            if hasExplicitLiq and age >= liqDays then
+                tooltip:AddDoubleLine(
+                    "|cff999999Bank Age:|r",
+                    "|cff6be07a" .. ageLabel .. " (excluded / keep)|r"
+                )
+            else
+                tooltip:AddDoubleLine(
+                    "|cff999999Bank Age:|r",
+                    "|cffcccccc" .. ageLabel .. " (expires at " .. liqDays .. "d)|r"
+                )
+            end
+        end
     end
     if crafters and #crafters > 0 then
         local parts = {}

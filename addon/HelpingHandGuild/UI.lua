@@ -207,9 +207,12 @@ local function renderLiquidation(q)
 
     local eligible = {}
     for _, item in ipairs(items) do
-        local isLiq = hasExplicitFlag
-            and (item.liq == true)
-            or (type(item.ageDays) == "number" and item.ageDays >= liqDays)
+        local isLiq = false
+        if hasExplicitFlag then
+            isLiq = item.liq == true
+        elseif type(item.ageDays) == "number" then
+            isLiq = item.ageDays >= liqDays
+        end
         if isLiq then
             eligible[#eligible + 1] = item
         end
