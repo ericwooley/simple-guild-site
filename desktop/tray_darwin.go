@@ -8,6 +8,7 @@ package main
 extern void hhSetupTray(const void *pngBytes, int pngLen);
 extern void hhUpdateWatchLabel(int watching);
 extern void hhUpdateReleaseLabel(int available, const char *version);
+extern void hhUpdateTrayInfo(const char *versionLabel, const char *lastSyncLabel, const char *lastUpdateLabel);
 extern int hhIsAppFocused(void);
 */
 import "C"
@@ -48,6 +49,16 @@ func updateTrayUpdateState(available bool, version string) {
 	} else {
 		C.hhUpdateReleaseLabel(0, cVer)
 	}
+}
+
+func updateTrayInfo(versionLabel, lastSyncLabel, lastUpdateLabel string) {
+	cVer := C.CString(versionLabel)
+	cSync := C.CString(lastSyncLabel)
+	cUpd := C.CString(lastUpdateLabel)
+	defer C.free(unsafe.Pointer(cVer))
+	defer C.free(unsafe.Pointer(cSync))
+	defer C.free(unsafe.Pointer(cUpd))
+	C.hhUpdateTrayInfo(cVer, cSync, cUpd)
 }
 
 func isAppFocused() bool {

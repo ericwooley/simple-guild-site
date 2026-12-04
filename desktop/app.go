@@ -170,8 +170,10 @@ func discoverSavedVariables() string {
 func (a *App) startup(ctx context.Context) {
 	a.mu.Lock()
 	a.ctx = ctx
+	status := a.statusLocked()
 	a.mu.Unlock()
 	setupTray(a)
+	a.emitStatus(status)
 	go a.ensureBundledAddonsInstalled()
 	a.startAutoUpdateLoop()
 }
@@ -442,9 +444,36 @@ func (a *App) UpdateSettings(autoSyncOnStart bool, pollIntervalSeconds int, save
 	return status
 }
 
+func formatTrayTimestamp(isoStr string) string {
+	if strings.TrimSpace(isoStr) == "" {
+		return "Never"
+	}
+	t, err := time.Parse(time.RFC3339, isoStr)
+	if err != nil {
+		return isoStr
+	}
+	local := t.In(time.Local)
+	now := time.Now().In(time.Local)
+	if local.Year() == now.Year() && local.YearDay() == now.YearDay() {
+		return local.Format("3:04 PM")
+	}
+	return local.Format("Jan 2, 3:04 PM")
+}
+
 func (a *App) emitStatus(status BridgeStatus) {
 	updateTrayWatchState(status.Watching)
 	updateTrayUpdateState(status.UpdateAvailable, status.LatestVersion)
+	ver := strings.TrimSpace(status.AppVersion)
+	if ver == "" || ver == "dev" {
+		ver = "dev"
+	} else if !strings.HasPrefix(ver, "v") {
+		ver = "v" + ver
+	}
+	updateTrayInfo(
+		"Version: "+ver,
+		"Last sync: "+formatTrayTimestamp(status.LastSyncedAt),
+		"Last update check: "+formatTrayTimestamp(status.UpdateCheckedAt),
+	)
 	a.mu.Lock()
 	ctx := a.ctx
 	a.mu.Unlock()

@@ -10,16 +10,25 @@ extern void goTrayQuit(void);
 @interface HHTrayDelegate : NSObject {
     NSStatusItem *_statusItem;
     NSMenuItem *_watchItem;
+    NSMenuItem *_syncInfoItem;
+    NSMenuItem *_versionItem;
+    NSMenuItem *_updateInfoItem;
     NSMenuItem *_updateItem;
 }
 @property (nonatomic, retain) NSStatusItem *statusItem;
 @property (nonatomic, retain) NSMenuItem *watchItem;
+@property (nonatomic, retain) NSMenuItem *syncInfoItem;
+@property (nonatomic, retain) NSMenuItem *versionItem;
+@property (nonatomic, retain) NSMenuItem *updateInfoItem;
 @property (nonatomic, retain) NSMenuItem *updateItem;
 @end
 
 @implementation HHTrayDelegate
 @synthesize statusItem = _statusItem;
 @synthesize watchItem = _watchItem;
+@synthesize syncInfoItem = _syncInfoItem;
+@synthesize versionItem = _versionItem;
+@synthesize updateInfoItem = _updateInfoItem;
 @synthesize updateItem = _updateItem;
 - (void)onOpen:(id)sender { goTrayOpen(); }
 - (void)onSettings:(id)sender { goTraySettings(); }
@@ -72,13 +81,33 @@ void hhSetupTray(const void *pngBytes, int pngLen) {
         hhTray.watchItem = watchItem;
         [watchItem release];
 
+        NSMenuItem *syncInfoItem = [[NSMenuItem alloc] initWithTitle:@"Last sync: Never" action:nil keyEquivalent:@""];
+        syncInfoItem.enabled = NO;
+        [menu addItem:syncInfoItem];
+        hhTray.syncInfoItem = syncInfoItem;
+        [syncInfoItem release];
+
         [menu addItem:[NSMenuItem separatorItem]];
+
+        NSMenuItem *versionItem = [[NSMenuItem alloc] initWithTitle:@"Version: dev" action:nil keyEquivalent:@""];
+        versionItem.enabled = NO;
+        [menu addItem:versionItem];
+        hhTray.versionItem = versionItem;
+        [versionItem release];
+
+        NSMenuItem *updateInfoItem = [[NSMenuItem alloc] initWithTitle:@"Last update check: Never" action:nil keyEquivalent:@""];
+        updateInfoItem.enabled = NO;
+        [menu addItem:updateInfoItem];
+        hhTray.updateInfoItem = updateInfoItem;
+        [updateInfoItem release];
 
         NSMenuItem *updateItem = [[NSMenuItem alloc] initWithTitle:@"Check for Updates…" action:@selector(onUpdate:) keyEquivalent:@""];
         updateItem.target = hhTray;
         [menu addItem:updateItem];
         hhTray.updateItem = updateItem;
         [updateItem release];
+
+        [menu addItem:[NSMenuItem separatorItem]];
 
         NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit Helping Hand" action:@selector(onQuit:) keyEquivalent:@"q"];
         quitItem.target = hhTray;
@@ -111,6 +140,24 @@ void hhUpdateReleaseLabel(int available, const char *version) {
             } else {
                 hhTray.updateItem.title = @"Check for Updates…";
             }
+        }
+    });
+}
+
+void hhUpdateTrayInfo(const char *versionLabel, const char *lastSyncLabel, const char *lastUpdateLabel) {
+    NSString *vStr = versionLabel ? [NSString stringWithUTF8String:versionLabel] : @"";
+    NSString *sStr = lastSyncLabel ? [NSString stringWithUTF8String:lastSyncLabel] : @"";
+    NSString *uStr = lastUpdateLabel ? [NSString stringWithUTF8String:lastUpdateLabel] : @"";
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (hhTray == nil) return;
+        if (hhTray.versionItem != nil && [vStr length] > 0) {
+            hhTray.versionItem.title = vStr;
+        }
+        if (hhTray.syncInfoItem != nil && [sStr length] > 0) {
+            hhTray.syncInfoItem.title = sStr;
+        }
+        if (hhTray.updateInfoItem != nil && [uStr length] > 0) {
+            hhTray.updateInfoItem.title = uStr;
         }
     });
 }
