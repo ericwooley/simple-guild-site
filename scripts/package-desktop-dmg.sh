@@ -15,6 +15,9 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 LDFLAGS="-s -w -X main.AppVersion=${APP_VERSION} -X main.GitCommit=${GIT_COMMIT} -X main.UpdateRepo=${UPDATE_REPO}"
 
+echo "Bundling WoW addons..."
+python3 "${ROOT_DIR}/scripts/package-addon.py"
+
 echo "Building HelpingHand desktop v${APP_VERSION} (${GIT_COMMIT})..."
 cd "$DESKTOP_DIR"
 

@@ -172,6 +172,7 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.mu.Unlock()
 	setupTray(a)
+	go a.ensureBundledAddonsInstalled()
 	a.startAutoUpdateLoop()
 }
 
@@ -424,6 +425,7 @@ func (a *App) UpdateSettings(autoSyncOnStart bool, pollIntervalSeconds int, save
 		if trimmed != a.filePath {
 			a.filePath = trimmed
 			a.lastDigest = ""
+			go a.ensureBundledAddonsInstalled()
 		}
 	}
 	a.saveConfigLocked()

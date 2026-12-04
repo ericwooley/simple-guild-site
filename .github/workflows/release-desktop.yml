@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'desktop/**'
+      - 'addon/**'
+      - 'scripts/package-addon.py'
       - 'scripts/package-desktop-dmg.sh'
       - 'scripts/next-version.mjs'
       - 'public/icon-512.png'
@@ -42,6 +44,9 @@ jobs:
         with:
           go-version-file: desktop/go.mod
           cache-dependency-path: desktop/go.sum
+
+      - name: Bundle WoW addons into desktop app
+        run: python3 scripts/package-addon.py
 
       - name: Run desktop unit tests
         working-directory: desktop
