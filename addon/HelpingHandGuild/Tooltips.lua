@@ -47,41 +47,91 @@ local function findBankMatch(itemId, suffixId, enchantId)
     return nil, 0
 end
 
-local function isGuildBankOpen()
-    return GuildBankFrame and GuildBankFrame.IsShown and GuildBankFrame:IsShown() and true or false
+local function isGuildBankTooltip(tooltip)
+    if GuildBankFrame and GuildBankFrame.IsShown and GuildBankFrame:IsShown() then
+        return true
+    end
+    local owner = tooltip and tooltip.GetOwner and tooltip:GetOwner() or nil
+    local depth = 0
+    while owner and depth < 8 do
+        local oname = owner.GetName and owner:GetName() or nil
+        if type(oname) == "string" then
+            local low = oname:lower()
+            if low:find("guildbank", 1, true) or low:find("guildview", 1, true) then
+                return true
+            end
+        end
+        owner = owner.GetParent and owner:GetParent() or nil
+        depth = depth + 1
+    end
+    return false
 end
 
-local function onItemTooltip(tooltip)
+local function onItemTooltip(tooltip, data)
     if not (HelpingHandGuildDB and HelpingHandGuildDB.showTooltips) then return end
-    if not tooltip or not tooltip.GetItem then return end
-    local name, link = tooltip:GetItem()
-    local itemId, suffixId, enchantId = G.ParseItemLink(link)
-    if not itemId and not name then return end
+    if not tooltip then return end
 
-    local bankItem = findBankMatch(itemId, suffixId, enchantId)
-    local crafters = (itemId and G.craftersByItemId and G.craftersByItemId[itemId])
-        or (name and G.craftersByName and G.craftersByName[name:lower()])
+    local itemId, suffixId, enchantId
+    -- Prefer TooltipDataProcessor data.hyperlink / data.id first: on Recipes/Patterns,
+    -- tooltip:GetItem() returns the *crafted* item instead of the Pattern itself.
+    if type(data) == "table" then
+        if type(data.hyperlink) == "string" then
+            itemId, suffixId, enchantId = G.ParseItemLink(data.hyperlink)
+        end
+        if (not itemId) and type(data.id) == "number" and data.id > 0 then
+            itemId, suffixId, enchantId = data.id, 0, 0
+        end
+    end
+
+    local getItemName, getItemLink
+    if tooltip.GetItem then
+        getItemName, getItemLink = tooltip:GetItem()
+    end
+    local craftedId, craftedSuf, craftedEnch = G.ParseItemLink(getItemLink)
+    if not itemId and craftedId then
+        itemId, suffixId, enchantId = craftedId, craftedSuf, craftedEnch
+    end
+    if not itemId and not getItemName then return end
+
+    local bankItem = findBankMatch(itemId, suffixId or 0, enchantId or 0)
+    if not bankItem and craftedId and craftedId ~= itemId then
+        bankItem = findBankMatch(craftedId, craftedSuf or 0, craftedEnch or 0)
+    end
+
+    local crafters = (craftedId and G.craftersByItemId and G.craftersByItemId[craftedId])
+        or (itemId and G.craftersByItemId and G.craftersByItemId[itemId])
+        or (getItemName and G.craftersByName and G.craftersByName[getItemName:lower()])
         or nil
-    local inVault = isGuildBankOpen()
+    local inVault = isGuildBankTooltip(tooltip)
 
     if not bankItem and not inVault and (not crafters or #crafters == 0) then return end
 
     local online = G.OnlineMap()
     if crafters and #crafters > 0 then
         local parts = {}
-        for i = 1, math.min(#crafters, 4) do
-            local c = crafters[i]
+        local seenCrafters = {}
+        local totalUnique = 0
+        for _, c in ipairs(crafters) do
             local cname = type(c) == "table" and c.name or tostring(c)
-            if online[G.Norm(cname)] then
-                parts[#parts + 1] = "|cff6be07a" .. cname .. " (online)|r"
-            else
-                parts[#parts + 1] = "|cffcccccc" .. cname .. "|r"
+            local cnorm = G.Norm(cname)
+            if cnorm ~= "" and not seenCrafters[cnorm] then
+                seenCrafters[cnorm] = true
+                totalUnique = totalUnique + 1
+                if #parts < 4 then
+                    if online[cnorm] then
+                        parts[#parts + 1] = "|cff6be07a" .. cname .. " (online)|r"
+                    else
+                        parts[#parts + 1] = "|cffcccccc" .. cname .. "|r"
+                    end
+                end
             end
         end
-        if #crafters > 4 then
-            parts[#parts + 1] = "|cff999999+" .. (#crafters - 4) .. " more|r"
+        if totalUnique > #parts then
+            parts[#parts + 1] = "|cff999999+" .. (totalUnique - #parts) .. " more|r"
         end
-        tooltip:AddLine("|cffd4af55Guild Crafters:|r " .. table.concat(parts, ", "), 1, 1, 1, true)
+        if #parts > 0 then
+            tooltip:AddLine("|cffd4af55Guild Crafters:|r " .. table.concat(parts, ", "), 1, 1, 1, true)
+        end
     end
 
     if bankItem or inVault then
