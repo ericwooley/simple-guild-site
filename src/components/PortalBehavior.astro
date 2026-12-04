@@ -945,6 +945,7 @@
     UpdateSettings: (autoSyncOnStart: boolean, pollIntervalSeconds: number, savedVariablesPath: string) => Promise<BridgeStatus>;
     SetSiteURL?: (rawUrl: string) => Promise<BridgeStatus>;
     SetLaunchAtLogin?: (enabled: boolean) => Promise<BridgeStatus>;
+    SetAutoInstallUpdates?: (enabled: boolean) => Promise<BridgeStatus>;
     CheckForUpdates?: () => Promise<BridgeStatus>;
     InstallUpdate?: () => Promise<BridgeStatus>;
     SyncNow: () => Promise<BridgeStatus>;
@@ -959,6 +960,7 @@
     savedVariablesPath: string;
     autoSyncOnStart: boolean;
     launchAtLogin?: boolean;
+    autoInstallUpdates?: boolean;
     pollIntervalSeconds: number;
     watching: boolean;
     openSettings?: boolean;
@@ -979,6 +981,7 @@
     const settingsForm = document.querySelector<HTMLFormElement>('#desktop-settings-form');
     const autoSyncInput = document.querySelector<HTMLInputElement>('#setting-autosync');
     const launchAtLoginInput = document.querySelector<HTMLInputElement>('#setting-launch-at-login');
+    const autoInstallUpdatesInput = document.querySelector<HTMLInputElement>('#setting-auto-install-updates');
     const siteUrlInput = document.querySelector<HTMLInputElement>('#setting-siteurl');
     const intervalInput = document.querySelector<HTMLInputElement>('#setting-interval');
     const filePathInput = document.querySelector<HTMLInputElement>('#setting-filepath');
@@ -1083,6 +1086,7 @@
         const status = prefetched ?? await wailsApp.GetBridgeStatus();
         if (autoSyncInput) autoSyncInput.checked = Boolean(status.autoSyncOnStart);
         if (launchAtLoginInput) launchAtLoginInput.checked = Boolean(status.launchAtLogin);
+        if (autoInstallUpdatesInput) autoInstallUpdatesInput.checked = status.autoInstallUpdates !== false;
         currentSiteUrl = status.siteUrl || '';
         if (siteUrlInput) siteUrlInput.value = currentSiteUrl;
         if (intervalInput) intervalInput.value = String(status.pollIntervalSeconds || 5);
@@ -1138,6 +1142,9 @@
         );
         if (launchAtLoginInput && typeof wailsApp.SetLaunchAtLogin === 'function') {
           await wailsApp.SetLaunchAtLogin(Boolean(launchAtLoginInput.checked));
+        }
+        if (autoInstallUpdatesInput && typeof wailsApp.SetAutoInstallUpdates === 'function') {
+          await wailsApp.SetAutoInstallUpdates(Boolean(autoInstallUpdatesInput.checked));
         }
         const nextSiteUrl = (siteUrlInput?.value || '').trim().replace(/\/+$/, '');
         let serverChanged = false;

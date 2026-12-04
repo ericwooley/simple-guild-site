@@ -8,6 +8,7 @@ package main
 extern void hhSetupTray(const void *pngBytes, int pngLen);
 extern void hhUpdateWatchLabel(int watching);
 extern void hhUpdateReleaseLabel(int available, const char *version);
+extern int hhIsAppFocused(void);
 */
 import "C"
 
@@ -47,6 +48,10 @@ func updateTrayUpdateState(available bool, version string) {
 	} else {
 		C.hhUpdateReleaseLabel(0, cVer)
 	}
+}
+
+func isAppFocused() bool {
+	return C.hhIsAppFocused() != 0
 }
 
 //export goTrayUpdate

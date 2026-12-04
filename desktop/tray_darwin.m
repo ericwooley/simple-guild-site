@@ -114,3 +114,14 @@ void hhUpdateReleaseLabel(int available, const char *version) {
         }
     });
 }
+
+int hhIsAppFocused(void) {
+    if ([NSThread isMainThread]) {
+        return (NSApp != nil && [NSApp isActive]) ? 1 : 0;
+    }
+    __block int active = 0;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        active = (NSApp != nil && [NSApp isActive]) ? 1 : 0;
+    });
+    return active;
+}

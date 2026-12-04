@@ -224,6 +224,39 @@ func fetchLatestRelease(ctx context.Context, repo string) (*githubRelease, error
 	return &rel, nil
 }
 
+var appFocusedFn = isAppFocused
+
+func (a *App) maybeAutoInstallUpdate() {
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	a.mu.Lock()
+	shouldTry := a.autoInstallUpdates &&
+		a.update.Available &&
+		!a.update.Checking &&
+		!a.update.Installing &&
+		a.update.AssetURL != "" &&
+		a.update.LatestVer != "" &&
+		a.update.LatestVer != a.lastAutoInstallAttemptVer
+	targetVer := a.update.LatestVer
+	a.mu.Unlock()
+	if !shouldTry {
+		return
+	}
+	// Never interrupt while the user has the app focused.
+	if appFocusedFn() {
+		return
+	}
+	a.mu.Lock()
+	if !a.autoInstallUpdates || !a.update.Available || a.update.Checking || a.update.Installing || a.update.LatestVer != targetVer || a.lastAutoInstallAttemptVer == targetVer {
+		a.mu.Unlock()
+		return
+	}
+	a.lastAutoInstallAttemptVer = targetVer
+	a.mu.Unlock()
+	_, _ = a.InstallUpdate()
+}
+
 func (a *App) startAutoUpdateLoop() {
 	a.mu.Lock()
 	if a.stopUpdate != nil {
@@ -243,16 +276,22 @@ func (a *App) startAutoUpdateLoop() {
 			return
 		case <-timer.C:
 			_, _ = a.CheckForUpdates()
+			a.maybeAutoInstallUpdate()
 		}
 
 		ticker := time.NewTicker(60 * time.Minute)
 		defer ticker.Stop()
+		idleTicker := time.NewTicker(2 * time.Minute)
+		defer idleTicker.Stop()
 		for {
 			select {
 			case <-stop:
 				return
 			case <-ticker.C:
 				_, _ = a.CheckForUpdates()
+				a.maybeAutoInstallUpdate()
+			case <-idleTicker.C:
+				a.maybeAutoInstallUpdate()
 			}
 		}
 	}()

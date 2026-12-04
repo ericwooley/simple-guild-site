@@ -28,6 +28,7 @@ type desktopConfig struct {
 	SessionCookie       string `json:"sessionCookie,omitempty"`
 	SavedVariablesPath  string `json:"savedVariablesPath"`
 	AutoSyncOnStart     *bool  `json:"autoSyncOnStart,omitempty"`
+	AutoInstallUpdates  *bool  `json:"autoInstallUpdates,omitempty"`
 	PollIntervalSeconds int    `json:"pollIntervalSeconds,omitempty"`
 }
 
@@ -38,6 +39,7 @@ type BridgeStatus struct {
 	SiteURL             string `json:"siteUrl"`
 	SavedVariablesPath  string `json:"savedVariablesPath"`
 	AutoSyncOnStart     bool   `json:"autoSyncOnStart"`
+	AutoInstallUpdates  bool   `json:"autoInstallUpdates"`
 	LaunchAtLogin       bool   `json:"launchAtLogin"`
 	PollIntervalSeconds int    `json:"pollIntervalSeconds"`
 	Watching            bool   `json:"watching"`
@@ -62,28 +64,31 @@ type App struct {
 	proxy               *httputil.ReverseProxy
 	sessionVal          string
 	pairingCode         string
-	filePath            string
-	autoSyncOnStart     bool
-	launchAtLogin       bool
-	pollIntervalSeconds int
-	domReady            bool
-	watching            bool
-	openSettings        bool
-	quitting            bool
-	stopWatch           chan struct{}
-	stopUpdate          chan struct{}
-	lastDigest          string
-	lastSyncAt          string
-	lastMsg             string
-	lastErr             string
-	lastAddonPull       time.Time
-	addonPullFailed     bool
-	update              UpdateState
+	filePath                  string
+	autoSyncOnStart           bool
+	autoInstallUpdates        bool
+	launchAtLogin             bool
+	pollIntervalSeconds       int
+	domReady                  bool
+	watching                  bool
+	openSettings              bool
+	quitting                  bool
+	stopWatch                 chan struct{}
+	stopUpdate                chan struct{}
+	lastDigest                string
+	lastSyncAt                string
+	lastMsg                   string
+	lastErr                   string
+	lastAddonPull             time.Time
+	addonPullFailed           bool
+	lastAutoInstallAttemptVer string
+	update                    UpdateState
 }
 
 func NewApp(envSiteURL string) *App {
 	app := &App{
 		autoSyncOnStart:     true,
+		autoInstallUpdates:  true,
 		launchAtLogin:       isLaunchAtLoginEnabled(),
 		pollIntervalSeconds: 5,
 	}
@@ -230,6 +235,9 @@ func (a *App) loadConfig() {
 		if cfg.AutoSyncOnStart != nil {
 			a.autoSyncOnStart = *cfg.AutoSyncOnStart
 		}
+		if cfg.AutoInstallUpdates != nil {
+			a.autoInstallUpdates = *cfg.AutoInstallUpdates
+		}
 		if cfg.PollIntervalSeconds >= 2 && cfg.PollIntervalSeconds <= 300 {
 			a.pollIntervalSeconds = cfg.PollIntervalSeconds
 		}
@@ -243,11 +251,13 @@ func (a *App) saveConfigLocked() {
 	}
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	autoStart := a.autoSyncOnStart
+	autoInstall := a.autoInstallUpdates
 	data, err := json.MarshalIndent(desktopConfig{
 		SiteURL:             a.siteURL,
 		SessionCookie:       a.sessionVal,
 		SavedVariablesPath:  a.filePath,
 		AutoSyncOnStart:     &autoStart,
+		AutoInstallUpdates:  &autoInstall,
 		PollIntervalSeconds: a.pollIntervalSeconds,
 	}, "", "  ")
 	if err != nil {
@@ -352,6 +362,7 @@ func (a *App) statusLocked() BridgeStatus {
 		SiteURL:             a.siteURL,
 		SavedVariablesPath:  a.filePath,
 		AutoSyncOnStart:     a.autoSyncOnStart,
+		AutoInstallUpdates:  a.autoInstallUpdates,
 		LaunchAtLogin:       a.launchAtLogin,
 		PollIntervalSeconds: a.pollIntervalSeconds,
 		Watching:            a.watching,
@@ -368,6 +379,19 @@ func (a *App) statusLocked() BridgeStatus {
 		UpdateError:         a.update.LastError,
 		UpdateCheckedAt:     a.update.LastChecked,
 	}
+}
+
+func (a *App) SetAutoInstallUpdates(enabled bool) BridgeStatus {
+	a.mu.Lock()
+	a.autoInstallUpdates = enabled
+	a.saveConfigLocked()
+	status := a.statusLocked()
+	a.mu.Unlock()
+	a.emitStatus(status)
+	if enabled && status.UpdateAvailable {
+		go a.maybeAutoInstallUpdate()
+	}
+	return status
 }
 
 func (a *App) SetLaunchAtLogin(enabled bool) (BridgeStatus, error) {
