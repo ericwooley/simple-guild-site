@@ -29,7 +29,7 @@
     "test:desktop": "cd desktop && go test ./..."
   },
   "dependencies": {
-    "@astrojs/node": "11.1.14",
+    "@astrojs/node": "11.1.15",
     "astro": "7.4.13",
     "pg": "8.23.1"
   },
