@@ -134,7 +134,8 @@ local function onItemTooltip(tooltip, data)
         end
     end
 
-    if bankItem or inVault then
+    local showLiq = (HelpingHandGuildDB and HelpingHandGuildDB.showLiquidationTooltips ~= false)
+    if bankItem or (inVault and showLiq) then
         tooltip:AddLine(" ")
         if bankItem then
             local loc = bankItem.loc and bankItem.loc ~= "" and (" (" .. bankItem.loc .. ")") or ""
@@ -142,28 +143,30 @@ local function onItemTooltip(tooltip, data)
                 "|cffd4af55Guild Bank:|r",
                 "|cffffffff" .. tostring(bankItem.count or 0) .. " in stock" .. loc .. "|r"
             )
-            local d = G.Data()
-            local liqDays = (type(d.summary) == "table" and tonumber(d.summary.liquidationDays)) or 7
-            local hasExplicitLiq = (type(d.summary) == "table" and type(d.summary.liquidationCount) == "number")
-            local age = type(bankItem.ageDays) == "number" and bankItem.ageDays or nil
-            local isExpired = false
-            if hasExplicitLiq then
-                isExpired = bankItem.liq == true
-            elseif age ~= nil then
-                isExpired = age >= liqDays
-            end
-            if isExpired then
-                local ageLabel = age and G.FormatAge(age) or (liqDays .. "d+")
-                tooltip:AddLine("|cffff4040>>> EXPIRED — LIQUIDATE (" .. ageLabel .. " / " .. liqDays .. "d+) <<<|r")
-            elseif age ~= nil then
-                local ageLabel = G.FormatAge(age)
-                if hasExplicitLiq and age >= liqDays then
-                    tooltip:AddLine("|cff4bd84b[KEEP] Excluded from liquidation (" .. ageLabel .. ")|r")
-                else
-                    tooltip:AddLine("|cff7ac4e0[BANK] " .. ageLabel .. " in bank (expires at " .. liqDays .. "d)|r")
+            if showLiq then
+                local d = G.Data()
+                local liqDays = (type(d.summary) == "table" and tonumber(d.summary.liquidationDays)) or 7
+                local hasExplicitLiq = (type(d.summary) == "table" and type(d.summary.liquidationCount) == "number")
+                local age = type(bankItem.ageDays) == "number" and bankItem.ageDays or nil
+                local isExpired = false
+                if hasExplicitLiq then
+                    isExpired = bankItem.liq == true
+                elseif age ~= nil then
+                    isExpired = age >= liqDays
                 end
-            else
-                tooltip:AddLine("|cffffd140[BANK] AGE UNKNOWN (resync needed)|r")
+                if isExpired then
+                    local ageLabel = age and G.FormatAge(age) or (liqDays .. "d+")
+                    tooltip:AddLine("|cffff4040>>> EXPIRED — LIQUIDATE (" .. ageLabel .. " / " .. liqDays .. "d+) <<<|r")
+                elseif age ~= nil then
+                    local ageLabel = G.FormatAge(age)
+                    if hasExplicitLiq and age >= liqDays then
+                        tooltip:AddLine("|cff4bd84b[KEEP] Excluded from liquidation (" .. ageLabel .. ")|r")
+                    else
+                        tooltip:AddLine("|cff7ac4e0[BANK] " .. ageLabel .. " in bank (expires at " .. liqDays .. "d)|r")
+                    end
+                else
+                    tooltip:AddLine("|cffffd140[BANK] AGE UNKNOWN (resync needed)|r")
+                end
             end
         else
             tooltip:AddLine("|cffffd140[BANK] UNKNOWN (not in last sync)|r")
