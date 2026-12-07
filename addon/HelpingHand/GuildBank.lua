@@ -108,12 +108,13 @@ local function captureGuildBankMoney()
 end
 
 function H.ReadGuildBankMoneyLog()
-    if not open or not pendingMoneyLog then return end
+    if not open then return end
     if type(GetNumGuildBankMoneyTransactions) ~= "function" or type(GetGuildBankMoneyTransaction) ~= "function" then return end
     local cache = currentGuild()
     if not cache then return end
     local count = H.Call(GetNumGuildBankMoneyTransactions)
-    if type(count) ~= "number" or count < 0 or count > 1000 then return end
+    -- Do not overwrite with an empty log when GUILDBANKLOG_UPDATE fires for an item tab before money logs arrive.
+    if type(count) ~= "number" or count <= 0 or count > 1000 then return end
     local entries = {}
     for index = 1, count do
         local kind, actor, amount, years, months, days, hours = H.Call(GetGuildBankMoneyTransaction, index)
@@ -134,9 +135,21 @@ function H.ReadGuildBankMoneyLog()
             }
         end
     end
+    if #entries == 0 then return end
     cache.logs[0] = { tabId = 0, observedAt = H.Call(GetServerTime), entries = entries }
     pendingMoneyLog = false
     H.needsReload = true
+end
+
+local function queryMoneyLog()
+    if not open or type(QueryGuildBankLog) ~= "function" or type(GetNumGuildBankMoneyTransactions) ~= "function" then return end
+    pendingMoneyLog = true
+    if type(MAX_GUILDBANK_TABS) == "number" then
+        H.Call(QueryGuildBankLog, MAX_GUILDBANK_TABS + 1)
+    else
+        H.Call(QueryGuildBankLog, 7)
+        H.Call(QueryGuildBankLog, 9)
+    end
 end
 
 function H.QueryGuildBank()
@@ -152,9 +165,11 @@ function H.QueryGuildBank()
             H.Call(QueryGuildBankLog, tab)
         end
     end
-    if type(QueryGuildBankLog) == "function" and type(GetNumGuildBankMoneyTransactions) == "function" then
-        pendingMoneyLog = true
-        H.Call(QueryGuildBankLog, moneyLogTabIndex())
+    -- Stagger money log query slightly after item tab queries so GUILDBANKLOG_UPDATE doesn't collide.
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0.6, queryMoneyLog)
+    else
+        queryMoneyLog()
     end
 end
 
@@ -207,10 +222,7 @@ if frame then
             H.QueryGuildBank()
         elseif event == "GUILDBANK_UPDATE_MONEY" then
             captureGuildBankMoney()
-            if open and type(QueryGuildBankLog) == "function" then
-                pendingMoneyLog = true
-                H.Call(QueryGuildBankLog, moneyLogTabIndex())
-            end
+            queryMoneyLog()
         elseif event == "GUILDBANKFRAME_CLOSED" then
             open = false
             pendingTabs, pendingLogs, pendingMoneyLog = {}, {}, false
@@ -218,13 +230,11 @@ if frame then
             captureGuildBankMoney()
             H.ReadGuildBankTab(tab or H.Call(GetCurrentGuildBankTab))
         elseif event == "GUILDBANKLOG_UPDATE" then
-            if tab == moneyLogTabIndex() then
-                H.ReadGuildBankMoneyLog()
-            elseif type(tab) == "number" then
+            H.ReadGuildBankMoneyLog()
+            if type(tab) == "number" and tab ~= moneyLogTabIndex() then
                 H.ReadGuildBankLog(tab)
-            else
+            elseif type(tab) ~= "number" then
                 for id in pairs(pendingLogs) do H.ReadGuildBankLog(id) end
-                if pendingMoneyLog then H.ReadGuildBankMoneyLog() end
             end
         end
     end)
