@@ -105,22 +105,27 @@ export function validateSnapshot(value, now = Date.now()) {
     }
   }
   if (value.guildBankHistory !== undefined) {
-    array(value.guildBankHistory, 8, 'guild bank history');
+    array(value.guildBankHistory, 9, 'guild bank history');
     const tabs = new Set();
     for (const capture of value.guildBankHistory) {
       fields(capture, ['tabId','observedAt','entries']);
-      integer(capture.tabId, 'history tab', 1, 8);
+      integer(capture.tabId, 'history tab', 0, 8);
       assert(!tabs.has(capture.tabId), 'Duplicate guild bank history tab.');
       tabs.add(capture.tabId);
       integer(capture.observedAt, 'history scan time', 1, value.capturedAt);
       array(capture.entries, 1000, 'guild bank history entries');
       for (const entry of capture.entries) {
-        fields(entry, ['type','actor','itemId','itemName','count','ageSeconds','fromTab','toTab']);
-        assert(['deposit','withdraw','move'].includes(entry.type), 'Invalid guild bank history type.');
+        fields(entry, ['type','actor','itemId','itemName','count','moneyCopper','ageSeconds','fromTab','toTab']);
+        assert(['deposit','withdraw','move','money-deposit','money-withdraw'].includes(entry.type), 'Invalid guild bank history type.');
         text(entry.actor, 'history actor');
-        text(entry.itemName, 'history item', 500);
-        integer(entry.itemId, 'history item ID', 1);
-        integer(entry.count, 'history count', 1, 1000000000);
+        if (entry.type === 'money-deposit' || entry.type === 'money-withdraw') {
+          integer(entry.moneyCopper, 'history money', 1, 2147483647);
+          if (entry.count !== undefined && entry.count !== null) integer(entry.count, 'history count', 0, 1000000000);
+        } else {
+          text(entry.itemName, 'history item', 500);
+          integer(entry.itemId, 'history item ID', 1);
+          integer(entry.count, 'history count', 1, 1000000000);
+        }
         integer(entry.ageSeconds, 'history age', 0, capture.observedAt);
         for (const tab of [entry.fromTab, entry.toTab]) {
           if (tab !== undefined && tab !== null) integer(tab, 'history tab', 0, 8);

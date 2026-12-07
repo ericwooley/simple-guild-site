@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildActivityHighlights, buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, sanitizeProfilePlug, tokenizePlugText } from '../src/server/activityHighlights.mjs';
-import { reconcileNewGuildBankEntries } from '../src/server/guildBankHistory.mjs';
+import { guildBankHistoryToBankLog, reconcileNewGuildBankEntries } from '../src/server/guildBankHistory.mjs';
 
 test('sanitizeProfilePlug normalizes whitespace and enforces 160-char cap', () => {
   assert.equal(sanitizeProfilePlug('  Free bags!\n\tWhisper me  '), 'Free bags! Whisper me');
@@ -283,4 +283,28 @@ test('buildCombinedGuildUpdateMessages lists all liquidation items across multip
   for (const msg of messages) {
     assert.ok(msg.length <= 255);
   }
+});
+
+test('guildBankHistory money log (tabId 0) deduplicates overlapping captures and converts to bankLog money entries', () => {
+  const prevObs = 1796241900;
+  const nextObs = 1796242500;
+  const prevMoney = [
+    { type: 'money-deposit', actor: 'Omaron Skyflame', moneyCopper: 500000, count: 0, ageSeconds: 3600 },
+  ];
+  const nextMoney = [
+    { type: 'money-deposit', actor: 'Omaron Skyflame', moneyCopper: 500000, count: 0, ageSeconds: 3600 },
+    { type: 'money-deposit', actor: 'Mortull Coil', moneyCopper: 250000, count: 0, ageSeconds: 0 },
+    { type: 'money-withdraw', actor: 'Aspen Pemberton', moneyCopper: 50000, count: 0, ageSeconds: 0 },
+  ];
+  const added = reconcileNewGuildBankEntries(prevObs, prevMoney, nextObs, nextMoney);
+  assert.equal(added.length, 2);
+  const bankLog = guildBankHistoryToBankLog([{ tabId: 0, observedAt: nextObs, entries: added }]);
+  assert.equal(bankLog.length, 2);
+  assert.equal(bankLog[0].type, 'money-deposit');
+  assert.equal(bankLog[0].bankName, 'Guild Bank');
+  assert.equal(bankLog[0].from, 'Mortull Coil');
+  assert.equal(bankLog[0].moneyCopper, 250000);
+  assert.equal(bankLog[1].type, 'money-withdraw');
+  assert.equal(bankLog[1].to, 'Aspen Pemberton');
+  assert.equal(bankLog[1].moneyCopper, 50000);
 });

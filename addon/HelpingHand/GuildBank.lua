@@ -2,6 +2,11 @@ local H = HelpingHand
 local open = false
 local pendingTabs = {}
 local pendingLogs = {}
+local pendingMoneyLog = false
+
+local function moneyLogTabIndex()
+    return (type(MAX_GUILDBANK_TABS) == "number" and MAX_GUILDBANK_TABS or 8) + 1
+end
 
 local function currentGuild()
     local name = H.Call(GetGuildInfo, "player")
@@ -102,6 +107,38 @@ local function captureGuildBankMoney()
     end
 end
 
+function H.ReadGuildBankMoneyLog()
+    if not open or not pendingMoneyLog then return end
+    if type(GetNumGuildBankMoneyTransactions) ~= "function" or type(GetGuildBankMoneyTransaction) ~= "function" then return end
+    local cache = currentGuild()
+    if not cache then return end
+    local count = H.Call(GetNumGuildBankMoneyTransactions)
+    if type(count) ~= "number" or count < 0 or count > 1000 then return end
+    local entries = {}
+    for index = 1, count do
+        local kind, actor, amount, years, months, days, hours = H.Call(GetGuildBankMoneyTransaction, index)
+        local age = ageSeconds(years, months, days, hours)
+        local mapped = nil
+        if kind == "deposit" then
+            mapped = "money-deposit"
+        elseif kind == "withdraw" then
+            mapped = "money-withdraw"
+        end
+        if mapped and type(actor) == "string" and actor ~= "" and type(amount) == "number" and amount > 0 and age then
+            entries[#entries + 1] = {
+                type = mapped,
+                actor = actor,
+                moneyCopper = math.floor(amount),
+                count = 0,
+                ageSeconds = age,
+            }
+        end
+    end
+    cache.logs[0] = { tabId = 0, observedAt = H.Call(GetServerTime), entries = entries }
+    pendingMoneyLog = false
+    H.needsReload = true
+end
+
 function H.QueryGuildBank()
     if not open then return end
     captureGuildBankMoney()
@@ -114,6 +151,10 @@ function H.QueryGuildBank()
             H.Call(QueryGuildBankTab, tab)
             H.Call(QueryGuildBankLog, tab)
         end
+    end
+    if type(QueryGuildBankLog) == "function" and type(GetNumGuildBankMoneyTransactions) == "function" then
+        pendingMoneyLog = true
+        H.Call(QueryGuildBankLog, moneyLogTabIndex())
     end
 end
 
@@ -133,6 +174,9 @@ function H.GuildBankExport()
             end
             if cache.logs[tab] then logs[#logs + 1] = cache.logs[tab] end
         end
+    end
+    if cache.logs[0] then
+        logs[#logs + 1] = cache.logs[0]
     end
     return tabs, #logs > 0 and logs or nil
 end
@@ -163,17 +207,24 @@ if frame then
             H.QueryGuildBank()
         elseif event == "GUILDBANK_UPDATE_MONEY" then
             captureGuildBankMoney()
+            if open and type(QueryGuildBankLog) == "function" then
+                pendingMoneyLog = true
+                H.Call(QueryGuildBankLog, moneyLogTabIndex())
+            end
         elseif event == "GUILDBANKFRAME_CLOSED" then
             open = false
-            pendingTabs, pendingLogs = {}, {}
+            pendingTabs, pendingLogs, pendingMoneyLog = {}, {}, false
         elseif event == "GUILDBANKBAGSLOTS_CHANGED" then
             captureGuildBankMoney()
             H.ReadGuildBankTab(tab or H.Call(GetCurrentGuildBankTab))
         elseif event == "GUILDBANKLOG_UPDATE" then
-            if type(tab) == "number" then
+            if tab == moneyLogTabIndex() then
+                H.ReadGuildBankMoneyLog()
+            elseif type(tab) == "number" then
                 H.ReadGuildBankLog(tab)
             else
                 for id in pairs(pendingLogs) do H.ReadGuildBankLog(id) end
+                if pendingMoneyLog then H.ReadGuildBankMoneyLog() end
             end
         end
     end)
