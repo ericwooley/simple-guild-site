@@ -141,3 +141,257 @@ handler(nil, "GUILDBANKBAGSLOTS_CHANGED", 1)
 tabs = H.GuildBankExport()
 assert(#tabs[1].items == 0)
 print("Shared guild-bank checks passed.")
+
+-- Lightweight WoW Frame/Texture/FontString fakes for Scout status badge and Kit minimap button
+local function makeTextureFake()
+    local t = { points = {}, size = {}, color = nil, texture = nil, texCoord = nil, mask = nil }
+    function t:SetSize(w, h) self.size = { w, h } end
+    function t:SetHeight(h) self.size[2] = h end
+    function t:SetWidth(w) self.size[1] = w end
+    function t:SetPoint(...) self.points[#self.points + 1] = { ... } end
+    function t:ClearAllPoints() self.points = {} end
+    function t:SetAllPoints() self.allPoints = true end
+    function t:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
+    function t:SetTexture(tex) self.texture = tex end
+    function t:SetTexCoord(a, b, c, d) self.texCoord = { a, b, c, d } end
+    function t:SetBlendMode(m) self.blendMode = m end
+    function t:SetMask(m) self.mask = m end
+    function t:Hide() self.hidden = true end
+    function t:Show() self.hidden = false end
+    return t
+end
+
+local function makeFontStringFake()
+    local fs = { points = {}, text = "", color = nil }
+    function fs:SetPoint(...) self.points[#self.points + 1] = { ... } end
+    function fs:ClearAllPoints() self.points = {} end
+    function fs:SetWidth(w) self.width = w end
+    function fs:SetJustifyH(j) self.justifyH = j end
+    function fs:SetJustifyV(j) self.justifyV = j end
+    function fs:SetWordWrap(v) self.wordWrap = v end
+    function fs:SetTextColor(r, g, b) self.color = { r, g, b } end
+    function fs:SetText(s) self.text = s end
+    function fs:GetText() return self.text end
+    function fs:GetStringHeight() return 40 end
+    function fs:Hide() self.hidden = true end
+    function fs:Show() self.hidden = false end
+    return fs
+end
+
+local function makeFrameFake(frameType, name, parent, template)
+    local f = {
+        frameType = frameType,
+        name = name,
+        parent = parent,
+        template = template,
+        scripts = {},
+        points = {},
+        textures = {},
+        fontStrings = {},
+        shown = true,
+        size = { 0, 0 },
+    }
+    function f:SetSize(w, h) self.size = { w, h } end
+    function f:SetWidth(w) self.size[1] = w end
+    function f:SetHeight(h) self.size[2] = h end
+    function f:GetWidth() return self.size[1] end
+    function f:GetHeight() return self.size[2] end
+    function f:SetFrameStrata(s) self.strata = s end
+    function f:SetFrameLevel(l) self.level = l end
+    function f:SetFixedFrameStrata(v) self.fixedStrata = v end
+    function f:SetFixedFrameLevel(v) self.fixedLevel = v end
+    function f:SetClampedToScreen(v) self.clamped = v end
+    function f:SetMovable(v) self.movable = v end
+    function f:EnableMouse(v) self.mouseEnabled = v end
+    function f:RegisterForDrag(...) self.dragButtons = { ... } end
+    function f:RegisterForClicks(...) self.clickButtons = { ... } end
+    function f:SetHighlightTexture(tex) self.highlightTexture = tex end
+    function f:LockHighlight() self.highlightLocked = true end
+    function f:UnlockHighlight() self.highlightLocked = false end
+    function f:SetBackdrop(bd) self.backdrop = bd end
+    function f:SetBackdropColor(r, g, b, a) self.backdropColor = { r, g, b, a } end
+    function f:SetBackdropBorderColor(r, g, b, a) self.backdropBorderColor = { r, g, b, a } end
+    function f:SetPoint(...) self.points[#self.points + 1] = { ... } end
+    function f:ClearAllPoints() self.points = {} end
+    function f:GetPoint()
+        local p = self.points[#self.points]
+        if not p then return "CENTER", nil, "CENTER", 0, 0 end
+        return p[1], p[2], p[3], p[4], p[5]
+    end
+    function f:GetCenter() return 1000, 600 end
+    function f:StartMoving() self.moving = true end
+    function f:StopMovingOrSizing() self.moving = false end
+    function f:CreateTexture(_, layer)
+        local t = makeTextureFake()
+        t.layer = layer
+        self.textures[#self.textures + 1] = t
+        return t
+    end
+    function f:CreateFontString(_, layer, font)
+        local fs = makeFontStringFake()
+        fs.layer = layer
+        fs.font = font
+        self.fontStrings[#self.fontStrings + 1] = fs
+        return fs
+    end
+    function f:SetScript(event, fn) self.scripts[event] = fn end
+    function f:HookScript(event, fn) self.scripts[event] = fn end
+    function f:RegisterEvent() end
+    function f:Show() self.shown = true end
+    function f:Hide() self.shown = false end
+    function f:IsShown() return self.shown end
+    function f:SetAutoFocus() end
+    function f:SetScrollChild() end
+    function f:SetVerticalScroll() end
+    function f:SetChecked(v) self.checked = v end
+    function f:GetChecked() return self.checked end
+    function f:SetID(id) self.id = id end
+    function f:SetText(s) self.text = s end
+    function f:GetChildren() return end
+    function f:GetRegions() return end
+    return f
+end
+
+-- Scout status notification badge checks
+local scoutFrames = {}
+env.UIParent = { GetWidth = function() return 1920 end }
+env.SlashCmdList = {}
+env.GameTooltip = {
+    lines = {},
+    SetOwner = function(self, owner, anchor) self.owner = owner; self.anchor = anchor; self.lines = {} end,
+    AddLine = function(self, text) self.lines[#self.lines + 1] = text end,
+    Show = function(self) self.shown = true end,
+    Hide = function(self) self.shown = false end,
+}
+env.CreateFrame = function(frameType, name, parent, template)
+    local f = makeFrameFake(frameType, name, parent, template)
+    if name then scoutFrames[name] = f end
+    return f
+end
+assert(loadfile(root .. "/addon/HelpingHand/UI.lua", "t", env))()
+
+-- Verify BankSyncStatus labels across states
+H.needsReload = false
+H.bankDirty = false
+env.HelpingHandDB.nativeBanks = {}
+assert(H.BankSyncStatus().label == "Scan Bank")
+H.needsReload = true
+assert(H.BankSyncStatus().label == "/reload")
+H.needsReload = false
+env.HelpingHandDB.nativeBanks = {
+    Guild = {
+        ["Bank Surname"] = { bankScannedAt = 1700000000, mailScannedAt = 1700000000 }
+    }
+}
+assert(H.BankSyncStatus().label == "Synced")
+
+H.InitStatusIcon()
+local statusIcon = scoutFrames.HelpingHandStatusIcon
+assert(statusIcon, "Scout status icon should be created")
+assert(statusIcon.size[1] == 144 and statusIcon.size[2] == 38)
+assert(statusIcon.backdrop and statusIcon.backdrop.edgeFile == "Interface\\Tooltips\\UI-Tooltip-Border")
+assert(statusIcon.fontStrings[1].text == "Helping Hand")
+assert(statusIcon.fontStrings[2].text == "Synced")
+
+H.needsReload = true
+H.UpdateStatusIcon()
+assert(statusIcon.fontStrings[2].text == "/reload")
+assert(statusIcon.backdropBorderColor[3] > 0.9, "Reload state uses sky-blue border")
+
+H.needsReload = false
+env.HelpingHandDB.nativeBanks = {}
+H.UpdateStatusIcon()
+assert(statusIcon.fontStrings[2].text == "Scan Bank")
+assert(statusIcon.backdropBorderColor[1] > 0.9, "Action state uses amber-gold border")
+
+-- Verify tooltip smart anchor (right half of screen -> ANCHOR_LEFT)
+statusIcon.scripts.OnEnter(statusIcon)
+assert(env.GameTooltip.anchor == "ANCHOR_LEFT")
+assert(env.GameTooltip.shown == true)
+print("Scout status notification box checks passed.")
+
+-- Kit minimap button checks
+local kitEnv = setmetatable({}, { __index = _G })
+local kitFrames = {}
+local minimapShape = "ROUND"
+local cursorX, cursorY = 1000, 700
+kitEnv.HelpingHandGuildDB = {}
+kitEnv.HelpingHandGuild_Data = { guildName = "Band of the Helping Hand", bank = {}, recipes = {}, members = {} }
+kitEnv.UIParent = { GetWidth = function() return 1920 end }
+kitEnv.Minimap = {
+    GetWidth = function() return 140 end,
+    GetHeight = function() return 140 end,
+    GetCenter = function() return 1000, 600 end,
+    GetEffectiveScale = function() return 1 end,
+}
+kitEnv.GetMinimapShape = function() return minimapShape end
+kitEnv.GetCursorPosition = function() return cursorX, cursorY end
+kitEnv.SlashCmdList = {}
+kitEnv.GameTooltip = {
+    lines = {},
+    SetOwner = function(self, owner, anchor) self.owner = owner; self.anchor = anchor; self.lines = {} end,
+    AddLine = function(self, text) self.lines[#self.lines + 1] = text end,
+    Show = function(self) self.shown = true end,
+    Hide = function(self) self.shown = false end,
+}
+kitEnv.CreateFrame = function(frameType, name, parent, template)
+    local f = makeFrameFake(frameType, name, parent, template)
+    if name then kitFrames[name] = f end
+    return f
+end
+assert(loadfile(root .. "/addon/HelpingHandGuild/Core.lua", "t", kitEnv))()
+assert(loadfile(root .. "/addon/HelpingHandGuild/UI.lua", "t", kitEnv))()
+
+local G = kitEnv.HelpingHandGuild
+G.InitLauncherIcon()
+local mmBtn = kitFrames.HelpingHandGuildMinimapButton
+assert(mmBtn, "Kit minimap button should be created")
+assert(mmBtn.parent == kitEnv.Minimap, "Kit minimap button must be parented to Minimap")
+assert(mmBtn.size[1] == 31 and mmBtn.size[2] == 31, "Standard 31x31 minimap button size")
+assert(mmBtn.highlightTexture == "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+assert(mmBtn.background and mmBtn.background.texture == "Interface\\Minimap\\UI-Minimap-Background")
+assert(mmBtn.border and mmBtn.border.texture == "Interface\\Minimap\\MiniMap-TrackingBorder")
+assert(mmBtn.icon and mmBtn.icon.texture == "Interface\\Icons\\Spell_Holy_LayOnHands")
+assert(mmBtn.icon.mask == "Interface\\CharacterFrame\\TempPortraitAlphaMask")
+
+-- Verify round minimap orbit positioning (angle 220 -> bottom-left quadrant)
+local p = mmBtn.points[#mmBtn.points]
+assert(p[1] == "CENTER" and p[2] == kitEnv.Minimap and p[3] == "CENTER")
+assert(p[4] < 0 and p[5] < 0, "Default angle 220 places button in bottom-left quadrant")
+
+-- Verify drag around minimap updates angle to 90 deg (directly above minimap center)
+mmBtn.scripts.OnDragStart(mmBtn)
+assert(mmBtn.highlightLocked == true)
+assert(type(mmBtn.scripts.OnUpdate) == "function")
+mmBtn.scripts.OnUpdate(mmBtn)
+assert(kitEnv.HelpingHandGuildDB.minimapAngle == 90, "Expected angle 90, got " .. tostring(kitEnv.HelpingHandGuildDB.minimapAngle))
+mmBtn.scripts.OnDragStop(mmBtn)
+assert(mmBtn.highlightLocked == false and mmBtn.scripts.OnUpdate == nil)
+
+-- Verify square minimap flat-edge clamping and corner symmetry
+minimapShape = "SQUARE"
+kitEnv.HelpingHandGuildDB.minimapAngle = 20
+G.UpdateMinimapButtonPosition()
+local sqEdge = mmBtn.points[#mmBtn.points]
+assert(math.abs(sqEdge[4] - 75) < 0.01, "Square minimap right edge should clamp x to radius 75")
+assert(sqEdge[5] > 0 and sqEdge[5] < 75, "Square minimap y should slide along the flat edge")
+
+kitEnv.HelpingHandGuildDB.minimapAngle = 45
+G.UpdateMinimapButtonPosition()
+local sqCorner = mmBtn.points[#mmBtn.points]
+assert(math.abs(sqCorner[4] - sqCorner[5]) < 0.01 and sqCorner[4] > 65 and sqCorner[4] <= 75, "Square minimap corner should sit symmetrically near the corner")
+
+-- Verify /hhg minimap resets angle back to 220 and shows button
+mmBtn:Hide()
+kitEnv.HelpingHandGuildDB.showLauncherIcon = false
+G.Toggle("minimap")
+assert(kitEnv.HelpingHandGuildDB.showLauncherIcon == true)
+assert(kitEnv.HelpingHandGuildDB.minimapAngle == 220)
+assert(mmBtn:IsShown() == true)
+
+-- Verify right-click opens Settings tab, left-click toggles window
+mmBtn.scripts.OnClick(mmBtn, "RightButton")
+assert(kitFrames.HelpingHandGuildFrame and kitFrames.HelpingHandGuildFrame:IsShown() == true)
+mmBtn.scripts.OnClick(mmBtn, "LeftButton")
+assert(kitFrames.HelpingHandGuildFrame:IsShown() == false)
+print("Kit minimap button checks passed.")

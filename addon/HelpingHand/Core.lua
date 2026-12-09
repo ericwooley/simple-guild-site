@@ -1,4 +1,4 @@
-HelpingHand = { version = "0.1.1" }
+HelpingHand = { version = "0.1.14" }
 local H = HelpingHand
 
 function H.Plain(value)
@@ -182,7 +182,7 @@ function H.BankSyncStatus()
     local lines = {}
 
     if type(guildName) ~= "string" or guildName == "" then
-        return { state = "ok", badge = "HH", summary = "Not in a guild.", lines = lines }
+        return { state = "ok", badge = "HH", label = "Ready", summary = "Not in a guild.", lines = lines }
     end
 
     local nativeGuild = type(HelpingHandDB.nativeBanks) == "table" and HelpingHandDB.nativeBanks[guildName] or nil
@@ -205,6 +205,7 @@ function H.BankSyncStatus()
         return {
             state = "reload",
             badge = "RL",
+            label = "/reload",
             summary = "New data captured — /reload to sync to website.",
             lines = lines
         }
@@ -219,9 +220,12 @@ function H.BankSyncStatus()
             local missing = {}
             if not hasBank then missing[#missing + 1] = "bank vault" end
             if not hasMail then missing[#missing + 1] = "mailbox" end
+            local label = (not hasBank and not hasMail) and "Bank & Mail"
+                or (not hasBank and "Open Bank" or "Open Mail")
             return {
                 state = "action",
                 badge = "!",
+                label = label,
                 summary = "Open " .. table.concat(missing, " & ") .. " on this bank character.",
                 lines = lines
             }
@@ -230,17 +234,19 @@ function H.BankSyncStatus()
             return {
                 state = "reload",
                 badge = "RL",
+                label = "/reload",
                 summary = "Bank scanned — /reload or log out to sync.",
                 lines = lines
             }
         end
-        return { state = "ok", badge = "OK", summary = "Bank character is up to date.", lines = lines }
+        return { state = "ok", badge = "OK", label = "Synced", summary = "Bank character is up to date.", lines = lines }
     end
 
     if bankCount == 0 then
         return {
             state = "action",
             badge = "!",
+            label = "Scan Bank",
             summary = "Log in to your bank character to scan bank & mail.",
             lines = lines
         }
@@ -250,12 +256,13 @@ function H.BankSyncStatus()
         return {
             state = "action",
             badge = "!",
+            label = "Bank Stale",
             summary = "Bank scan is over 12h old — log in to bank alt to refresh.",
             lines = lines
         }
     end
 
-    return { state = "ok", badge = "OK", summary = "Bank data is up to date.", lines = lines }
+    return { state = "ok", badge = "OK", label = "Synced", summary = "Bank data is up to date.", lines = lines }
 end
 
 function H.ScanOwnBags()

@@ -874,7 +874,7 @@ local function buildSettingsPane(parent)
 
     makeSettingsSection(p, 4, -180, "Interface")
     p.cbLauncher = makeSettingsCheckbox(
-        p, 4, -202, "Show floating HH Guild launcher button",
+        p, 4, -202, "Show minimap button",
         HelpingHandGuildDB.showLauncherIcon ~= false,
         function(v)
             HelpingHandGuildDB.showLauncherIcon = v
@@ -885,25 +885,18 @@ local function buildSettingsPane(parent)
                 launcherIcon:Hide()
             end
         end,
-        "Launcher Button",
-        "Toggle the draggable HH Guild badge on screen. You can always open this window with /hhg."
+        "Minimap Button",
+        "Toggle the Helping Hand Guild button on the minimap. You can always open this window with /hhg."
     )
 
     local resetIconBtn = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
     resetIconBtn:SetSize(166, 24)
     resetIconBtn:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -236)
-    resetIconBtn:SetText("Reset launcher position")
+    resetIconBtn:SetText("Reset minimap position")
     resetIconBtn:SetScript("OnClick", function()
-        HelpingHandGuildDB.showLauncherIcon = true
-        HelpingHandGuildDB.iconPos = nil
+        G.ResetMinimapButton()
         p.cbLauncher:SetChecked(true)
-        G.InitLauncherIcon()
-        if launcherIcon then
-            launcherIcon:ClearAllPoints()
-            launcherIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -272, -140)
-            launcherIcon:Show()
-        end
-        G.Print("Reset HH Guild launcher button position.")
+        G.Print("Reset Helping Hand Guild minimap button position.")
     end)
 
     local resetWinBtn = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
@@ -942,9 +935,9 @@ local function refreshSettingsPane()
     local memberCount = type(d.members) == "table" and #d.members or 0
     local syncLine = formatSyncAge(d.updatedAt)
     p.infoText:SetText(
-        "Addon version: v" .. tostring(G.version or "0.2.0") .. "  ·  " .. syncLine .. "\n" ..
+        "Addon version: v" .. tostring(G.version or "0.2.1") .. "  ·  " .. syncLine .. "\n" ..
         "Synced data: " .. bankCount .. " bank items · " .. recipeCount .. " recipes · " .. memberCount .. " members\n" ..
-        "Slash commands: /hhg (or /guildhall) [bank | liq | crafters | members | activity | guild | settings | icon]"
+        "Slash commands: /hhg (or /guildhall) [bank | liq | crafters | members | activity | guild | settings | minimap]"
     )
 end
 
@@ -1220,10 +1213,101 @@ local function buildWindow()
     selectTab("bank")
 end
 
+local DEFAULT_MINIMAP_ANGLE = 220
+local MINIMAP_ICON_TEXTURE = "Interface\\Icons\\Spell_Holy_LayOnHands"
+local atan2 = math.atan2 or math.atan
+
+local MINIMAP_SHAPES = {
+    ["ROUND"] = { true, true, true, true },
+    ["SQUARE"] = { false, false, false, false },
+    ["CORNER-TOPLEFT"] = { false, false, false, true },
+    ["CORNER-TOPRIGHT"] = { false, false, true, false },
+    ["CORNER-BOTTOMLEFT"] = { false, true, false, false },
+    ["CORNER-BOTTOMRIGHT"] = { true, false, false, false },
+    ["SIDE-LEFT"] = { false, true, false, true },
+    ["SIDE-RIGHT"] = { true, false, true, false },
+    ["SIDE-TOP"] = { false, false, true, true },
+    ["SIDE-BOTTOM"] = { true, true, false, false },
+    ["TRICORNER-TOPLEFT"] = { false, true, true, true },
+    ["TRICORNER-TOPRIGHT"] = { true, false, true, true },
+    ["TRICORNER-BOTTOMLEFT"] = { true, true, false, true },
+    ["TRICORNER-BOTTOMRIGHT"] = { true, true, true, false },
+}
+
+local function computeMinimapOffset(angleDeg, width, height, shape)
+    local rad = math.rad(tonumber(angleDeg) or DEFAULT_MINIMAP_ANGLE)
+    local x, y = math.cos(rad), math.sin(rad)
+    local w = ((tonumber(width) or 140) / 2) + 5
+    local h = ((tonumber(height) or 140) / 2) + 5
+
+    local isRound = true
+    if shape == "SQUARE" then
+        isRound = false
+    elseif shape and shape ~= "ROUND" then
+        local q = 1
+        if x < 0 then q = q + 1 end
+        if y > 0 then q = q + 2 end
+        local quad = MINIMAP_SHAPES[shape]
+        if quad then isRound = quad[q] end
+    end
+
+    if isRound then
+        return x * w, y * h
+    end
+    local diagW = math.sqrt(2 * (w * w)) - 10
+    local diagH = math.sqrt(2 * (h * h)) - 10
+    return math.max(-w, math.min(x * diagW, w)), math.max(-h, math.min(y * diagH, h))
+end
+
+function G.UpdateMinimapButtonPosition()
+    if not launcherIcon then return end
+    local angle = tonumber(HelpingHandGuildDB and HelpingHandGuildDB.minimapAngle) or DEFAULT_MINIMAP_ANGLE
+    if Minimap then
+        local mw = Minimap.GetWidth and Minimap:GetWidth() or 140
+        local mh = Minimap.GetHeight and Minimap:GetHeight() or 140
+        local shape = type(GetMinimapShape) == "function" and GetMinimapShape() or "ROUND"
+        local x, y = computeMinimapOffset(angle, mw, mh, shape)
+        launcherIcon:ClearAllPoints()
+        launcherIcon:SetPoint("CENTER", Minimap, "CENTER", x, y)
+    elseif UIParent then
+        launcherIcon:ClearAllPoints()
+        launcherIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -180, -140)
+    end
+end
+
+function G.ResetMinimapButton()
+    G.Init()
+    HelpingHandGuildDB.showLauncherIcon = true
+    HelpingHandGuildDB.minimapAngle = DEFAULT_MINIMAP_ANGLE
+    HelpingHandGuildDB.iconPos = nil
+    G.InitLauncherIcon()
+    if launcherIcon then
+        G.UpdateMinimapButtonPosition()
+        launcherIcon:Show()
+    end
+end
+
+local function onMinimapDragUpdate(self)
+    if not Minimap or type(GetCursorPosition) ~= "function" or not Minimap.GetCenter then return end
+    local mx, my = Minimap:GetCenter()
+    local cx, cy = GetCursorPosition()
+    local scale = Minimap.GetEffectiveScale and Minimap:GetEffectiveScale() or 1
+    if not mx or not my or not cx or not cy or scale <= 0 then return end
+    cx, cy = cx / scale, cy / scale
+    local angle = math.deg(atan2(cy - my, cx - mx))
+    if angle < 0 then angle = angle + 360 end
+    G.Init()
+    HelpingHandGuildDB.minimapAngle = math.floor(angle + 0.5)
+    G.UpdateMinimapButtonPosition()
+end
+
 function G.InitLauncherIcon()
-    if not CreateFrame or not UIParent then return end
+    if not CreateFrame then return end
+    local parent = Minimap or UIParent
+    if not parent then return end
     G.Init()
     if launcherIcon then
+        G.UpdateMinimapButtonPosition()
         if HelpingHandGuildDB.showLauncherIcon == false then
             launcherIcon:Hide()
         else
@@ -1233,78 +1317,100 @@ function G.InitLauncherIcon()
     end
     if HelpingHandGuildDB.showLauncherIcon == false then return end
 
-    launcherIcon = CreateFrame("Button", "HelpingHandGuildLauncherIcon", UIParent, "BackdropTemplate")
-    launcherIcon:SetSize(44, 44)
+    launcherIcon = CreateFrame("Button", "HelpingHandGuildMinimapButton", parent)
+    launcherIcon:SetSize(31, 31)
     launcherIcon:SetFrameStrata("MEDIUM")
-    launcherIcon:SetClampedToScreen(true)
-    launcherIcon:SetMovable(true)
+    launcherIcon:SetFrameLevel(8)
+    if launcherIcon.SetFixedFrameStrata then launcherIcon:SetFixedFrameStrata(true) end
+    if launcherIcon.SetFixedFrameLevel then launcherIcon:SetFixedFrameLevel(true) end
     launcherIcon:EnableMouse(true)
     launcherIcon:RegisterForDrag("LeftButton")
-    launcherIcon:RegisterForClicks("LeftButtonUp")
+    launcherIcon:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    launcherIcon:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 
-    local pos = type(HelpingHandGuildDB) == "table" and HelpingHandGuildDB.iconPos or nil
-    if type(pos) == "table" and pos.point and pos.x and pos.y then
-        launcherIcon:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x, pos.y)
-    else
-        launcherIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -272, -140)
+    local background = launcherIcon:CreateTexture(nil, "BACKGROUND")
+    background:SetSize(24, 24)
+    background:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    background:SetPoint("CENTER", launcherIcon, "CENTER", 0, 0)
+    launcherIcon.background = background
+
+    local icon = launcherIcon:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture(MINIMAP_ICON_TEXTURE)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    icon:SetPoint("CENTER", launcherIcon, "CENTER", 0, 0)
+    local masked = false
+    if icon.SetMask then
+        masked = pcall(icon.SetMask, icon, "Interface\\CharacterFrame\\TempPortraitAlphaMask")
     end
+    icon:SetSize(masked and 20 or 17, masked and 20 or 17)
+    launcherIcon.icon = icon
 
-    launcherIcon:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2})
-    launcherIcon:SetBackdropColor(0.06, 0.07, 0.09, 0.92)
-    launcherIcon:SetBackdropBorderColor(0.78, 0.64, 0.37, 1)
+    local overlay = launcherIcon:CreateTexture(nil, "OVERLAY")
+    overlay:SetSize(53, 53)
+    overlay:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    overlay:SetPoint("TOPLEFT", launcherIcon, "TOPLEFT", 0, 0)
+    launcherIcon.border = overlay
 
-    local top = launcherIcon:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    top:SetPoint("TOP", launcherIcon, "TOP", 0, -5)
-    top:SetTextColor(0.86, 0.78, 0.58)
-    top:SetText("HH")
-
-    local bot = launcherIcon:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    bot:SetPoint("BOTTOM", launcherIcon, "BOTTOM", 0, 5)
-    bot:SetTextColor(0.62, 0.86, 1.0)
-    bot:SetText("Guild")
-
-    local dragged = false
+    local dragging = false
+    launcherIcon:SetScript("OnMouseDown", function()
+        dragging = false
+        icon:ClearAllPoints()
+        icon:SetPoint("CENTER", launcherIcon, "CENTER", 1, -1)
+    end)
+    launcherIcon:SetScript("OnMouseUp", function()
+        icon:ClearAllPoints()
+        icon:SetPoint("CENTER", launcherIcon, "CENTER", 0, 0)
+    end)
     launcherIcon:SetScript("OnDragStart", function(self)
-        dragged = true
-        self:StartMoving()
+        dragging = true
+        if self.LockHighlight then self:LockHighlight() end
+        self:SetScript("OnUpdate", onMinimapDragUpdate)
+        hideTooltip()
     end)
     launcherIcon:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relPoint, x, y = self:GetPoint()
-        G.Init()
-        HelpingHandGuildDB.iconPos = { point = point, relPoint = relPoint, x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+        dragging = false
+        self:SetScript("OnUpdate", nil)
+        if self.UnlockHighlight then self:UnlockHighlight() end
     end)
-    launcherIcon:SetScript("OnClick", function()
-        if dragged then dragged = false return end
-        G.Toggle()
+    launcherIcon:SetScript("OnClick", function(_, button)
+        if dragging then return end
+        if button == "RightButton" then
+            G.Toggle("settings")
+        else
+            G.Toggle()
+        end
     end)
     launcherIcon:SetScript("OnEnter", function(self)
-        showTooltip(self, function(tip)
-            local d = G.Data()
-            tip:AddLine(d.guildName or "Helping Hand Guild", 0.93, 0.86, 0.67)
-            local bankCount = type(d.bank) == "table" and #d.bank or 0
-            local memberCount = type(d.members) == "table" and #d.members or 0
-            local recipeCount = type(d.recipes) == "table" and #d.recipes or 0
-            tip:AddLine(bankCount .. " bank items · " .. recipeCount .. " recipes · " .. memberCount .. " members", 0.85, 0.84, 0.80)
-            tip:AddLine(formatSyncAge(d.updatedAt), 0.70, 0.68, 0.62)
-            tip:AddLine("Left-click: Open Guild Hall (/hhg) · Drag: Move", 0.62, 0.58, 0.50)
-        end)
+        if not GameTooltip then return end
+        local anchor = "ANCHOR_LEFT"
+        if self.GetCenter and UIParent and UIParent.GetWidth then
+            local cx = self:GetCenter()
+            local sw = UIParent:GetWidth()
+            if cx and sw and cx < (sw / 2) then anchor = "ANCHOR_RIGHT" end
+        end
+        GameTooltip:SetOwner(self, anchor)
+        local d = G.Data()
+        GameTooltip:AddLine(d.guildName or "Helping Hand Guild", 0.95, 0.86, 0.60)
+        local bankCount = type(d.bank) == "table" and #d.bank or 0
+        local memberCount = type(d.members) == "table" and #d.members or 0
+        local recipeCount = type(d.recipes) == "table" and #d.recipes or 0
+        GameTooltip:AddLine(bankCount .. " bank items · " .. recipeCount .. " recipes · " .. memberCount .. " members", 0.85, 0.84, 0.80)
+        GameTooltip:AddLine(formatSyncAge(d.updatedAt), 0.70, 0.68, 0.62)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Left-click: Toggle Guild Hall  ·  Right-click: Settings", 0.62, 0.58, 0.50)
+        GameTooltip:AddLine("Drag: Move around minimap", 0.62, 0.58, 0.50)
+        GameTooltip:Show()
     end)
     launcherIcon:SetScript("OnLeave", hideTooltip)
+
+    G.UpdateMinimapButtonPosition()
 end
 
 function G.Toggle(msg)
     G.Init()
     local arg = type(msg) == "string" and msg:lower():match("^%s*(%S+)") or ""
-    if arg == "icon" then
-        HelpingHandGuildDB.showLauncherIcon = true
-        HelpingHandGuildDB.iconPos = nil
-        G.InitLauncherIcon()
-        if launcherIcon then
-            launcherIcon:ClearAllPoints()
-            launcherIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -272, -140)
-            launcherIcon:Show()
-        end
+    if arg == "icon" or arg == "minimap" then
+        G.ResetMinimapButton()
         return
     end
     if arg == "liq" then arg = "liquidation" end

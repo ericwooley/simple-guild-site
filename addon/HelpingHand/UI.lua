@@ -1,5 +1,5 @@
 local H = HelpingHand
-local window, content, status, statusIcon, iconLabel, iconBadge
+local window, content, status, statusIcon, iconLabel, iconBadge, iconAccent, iconFrame, iconArt, iconDot
 local previewBox, scrollFrame, scrollChild, previewText
 local tabButtons = {}
 local activeTab = "Guild"
@@ -605,19 +605,53 @@ local function renderTab(name)
     end
 end
 
+local STATUS_ICON_DEFAULT_X = -215
+local STATUS_ICON_DEFAULT_Y = -135
+local STATUS_STYLES = {
+    action = {
+        border = { 0.92, 0.72, 0.28, 1.0 },
+        accent = { 0.98, 0.76, 0.28, 0.95 },
+        iconBorder = { 0.88, 0.68, 0.26, 0.85 },
+        text = { 1.0, 0.86, 0.45 },
+        fallback = "Scan Bank",
+    },
+    reload = {
+        border = { 0.42, 0.74, 0.96, 1.0 },
+        accent = { 0.45, 0.78, 1.0, 0.95 },
+        iconBorder = { 0.42, 0.72, 0.94, 0.85 },
+        text = { 0.64, 0.88, 1.0 },
+        fallback = "/reload",
+    },
+    ok = {
+        border = { 0.56, 0.47, 0.30, 0.95 },
+        accent = { 0.38, 0.80, 0.50, 0.85 },
+        iconBorder = { 0.58, 0.48, 0.30, 0.75 },
+        text = { 0.62, 0.88, 0.68 },
+        fallback = "Synced",
+    },
+}
+
 function H.UpdateStatusIcon()
     if not statusIcon or not H.BankSyncStatus then return end
     local info = H.BankSyncStatus()
-    iconBadge:SetText(info.badge or "HH")
-    if info.state == "action" then
-        statusIcon:SetBackdropBorderColor(0.92, 0.72, 0.28, 1)
-        iconBadge:SetTextColor(0.98, 0.82, 0.36)
-    elseif info.state == "reload" then
-        statusIcon:SetBackdropBorderColor(0.45, 0.76, 0.96, 1)
-        iconBadge:SetTextColor(0.62, 0.86, 1.0)
-    else
-        statusIcon:SetBackdropBorderColor(0.32, 0.68, 0.42, 1)
-        iconBadge:SetTextColor(0.56, 0.86, 0.62)
+    local style = STATUS_STYLES[info.state] or STATUS_STYLES.ok
+    local label = (type(info.label) == "string" and info.label ~= "") and info.label or (info.badge or style.fallback)
+
+    if statusIcon.SetBackdropBorderColor then
+        statusIcon:SetBackdropBorderColor(style.border[1], style.border[2], style.border[3], style.border[4])
+    end
+    if iconAccent then
+        iconAccent:SetColorTexture(style.accent[1], style.accent[2], style.accent[3], style.accent[4])
+    end
+    if iconFrame then
+        iconFrame:SetColorTexture(style.iconBorder[1], style.iconBorder[2], style.iconBorder[3], style.iconBorder[4])
+    end
+    if iconDot then
+        iconDot:SetColorTexture(style.accent[1], style.accent[2], style.accent[3], 1.0)
+    end
+    if iconBadge then
+        iconBadge:SetTextColor(style.text[1], style.text[2], style.text[3])
+        iconBadge:SetText(label)
     end
 end
 
@@ -625,7 +659,7 @@ function H.InitStatusIcon()
     if statusIcon or not CreateFrame or not UIParent then return end
     H.Initialize()
     statusIcon = CreateFrame("Button", "HelpingHandStatusIcon", UIParent, "BackdropTemplate")
-    statusIcon:SetSize(44, 44)
+    statusIcon:SetSize(144, 38)
     statusIcon:SetFrameStrata("MEDIUM")
     statusIcon:SetClampedToScreen(true)
     statusIcon:SetMovable(true)
@@ -637,47 +671,118 @@ function H.InitStatusIcon()
     if type(pos) == "table" and pos.point and pos.x and pos.y then
         statusIcon:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x, pos.y)
     else
-        statusIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -220, -140)
+        statusIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", STATUS_ICON_DEFAULT_X, STATUS_ICON_DEFAULT_Y)
     end
 
-    statusIcon:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2})
-    statusIcon:SetBackdropColor(0.06, 0.07, 0.09, 0.92)
-    statusIcon:SetBackdropBorderColor(0.78, 0.64, 0.37, 1)
+    if statusIcon.SetBackdrop then
+        statusIcon:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = true,
+            tileSize = 16,
+            edgeSize = 14,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        statusIcon:SetBackdropColor(0.06, 0.06, 0.08, 0.92)
+        statusIcon:SetBackdropBorderColor(0.56, 0.47, 0.30, 0.95)
+    end
+
+    local sheen = statusIcon:CreateTexture(nil, "ARTWORK")
+    sheen:SetHeight(1)
+    sheen:SetPoint("TOPLEFT", statusIcon, "TOPLEFT", 6, -4)
+    sheen:SetPoint("TOPRIGHT", statusIcon, "TOPRIGHT", -6, -4)
+    sheen:SetColorTexture(1.0, 0.90, 0.65, 0.14)
+
+    iconAccent = statusIcon:CreateTexture(nil, "ARTWORK")
+    iconAccent:SetSize(3, 24)
+    iconAccent:SetPoint("LEFT", statusIcon, "LEFT", 6, 0)
+    iconAccent:SetColorTexture(0.38, 0.80, 0.50, 0.85)
+
+    iconFrame = statusIcon:CreateTexture(nil, "BORDER")
+    iconFrame:SetSize(24, 24)
+    iconFrame:SetPoint("LEFT", statusIcon, "LEFT", 13, 0)
+    iconFrame:SetColorTexture(0.58, 0.48, 0.30, 0.75)
+
+    iconArt = statusIcon:CreateTexture(nil, "ARTWORK")
+    iconArt:SetSize(22, 22)
+    iconArt:SetPoint("CENTER", iconFrame, "CENTER", 0, 0)
+    iconArt:SetTexture("Interface\\Icons\\Spell_Holy_LayOnHands")
+    iconArt:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    local hl = statusIcon:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", statusIcon, "TOPLEFT", 4, -4)
+    hl:SetPoint("BOTTOMRIGHT", statusIcon, "BOTTOMRIGHT", -4, 4)
+    hl:SetColorTexture(1.0, 0.88, 0.55, 0.09)
 
     iconLabel = statusIcon:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    iconLabel:SetPoint("TOP", statusIcon, "TOP", 0, -5)
-    iconLabel:SetTextColor(0.86, 0.78, 0.58)
-    iconLabel:SetText("HH")
+    iconLabel:SetPoint("TOPLEFT", iconFrame, "TOPRIGHT", 7, 0)
+    iconLabel:SetPoint("RIGHT", statusIcon, "RIGHT", -8, 0)
+    iconLabel:SetJustifyH("LEFT")
+    if iconLabel.SetWordWrap then iconLabel:SetWordWrap(false) end
+    iconLabel:SetTextColor(0.95, 0.86, 0.60)
+    iconLabel:SetText("Helping Hand")
+
+    iconDot = statusIcon:CreateTexture(nil, "OVERLAY")
+    iconDot:SetSize(5, 5)
+    iconDot:SetPoint("BOTTOMLEFT", iconFrame, "BOTTOMRIGHT", 7, 4)
+    iconDot:SetColorTexture(0.38, 0.80, 0.50, 1.0)
 
     iconBadge = statusIcon:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    iconBadge:SetPoint("BOTTOM", statusIcon, "BOTTOM", 0, 5)
-    iconBadge:SetText("OK")
+    iconBadge:SetPoint("LEFT", iconDot, "RIGHT", 5, 0)
+    iconBadge:SetPoint("RIGHT", statusIcon, "RIGHT", -8, 0)
+    iconBadge:SetJustifyH("LEFT")
+    if iconBadge.SetWordWrap then iconBadge:SetWordWrap(false) end
+    iconBadge:SetText("Synced")
 
-    local dragged = false
+    local dragging = false
+    statusIcon:SetScript("OnMouseDown", function()
+        dragging = false
+        if iconArt then
+            iconArt:ClearAllPoints()
+            iconArt:SetPoint("CENTER", iconFrame, "CENTER", 1, -1)
+        end
+    end)
+    statusIcon:SetScript("OnMouseUp", function()
+        if iconArt then
+            iconArt:ClearAllPoints()
+            iconArt:SetPoint("CENTER", iconFrame, "CENTER", 0, 0)
+        end
+    end)
     statusIcon:SetScript("OnDragStart", function(self)
-        dragged = true
+        dragging = true
         self:StartMoving()
     end)
     statusIcon:SetScript("OnDragStop", function(self)
+        dragging = false
         self:StopMovingOrSizing()
         local point, _, relPoint, x, y = self:GetPoint()
         H.Initialize()
         HelpingHandDB.iconPos = { point = point, relPoint = relPoint, x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
     end)
     statusIcon:SetScript("OnClick", function()
-        if dragged then dragged = false return end
+        if dragging then return end
         H.Toggle()
     end)
     statusIcon:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
         local info = H.BankSyncStatus and H.BankSyncStatus() or { summary = "Helping Hand", lines = {} }
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine("Helping Hand", 0.93, 0.86, 0.67)
-        GameTooltip:AddLine(info.summary or "", 1, 1, 1, true)
-        for _, line in ipairs(info.lines or {}) do
-            GameTooltip:AddLine(line, 0.75, 0.72, 0.64)
+        local anchor = "ANCHOR_LEFT"
+        if self.GetCenter and UIParent and UIParent.GetWidth then
+            local cx = self:GetCenter()
+            local sw = UIParent:GetWidth()
+            if cx and sw and cx < (sw / 2) then anchor = "ANCHOR_RIGHT" end
         end
-        GameTooltip:AddLine("Left-click: Open window  ·  Drag: Move icon", 0.62, 0.58, 0.50)
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:AddLine("Helping Hand", 0.95, 0.86, 0.60)
+        GameTooltip:AddLine(info.summary or "", 1, 1, 1, true)
+        if #(info.lines or {}) > 0 then
+            GameTooltip:AddLine(" ")
+            for _, line in ipairs(info.lines) do
+                GameTooltip:AddLine(line, 0.78, 0.75, 0.68)
+            end
+        end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Left-click: Open Helping Hand  ·  Drag: Move", 0.62, 0.58, 0.50)
         GameTooltip:Show()
     end)
     statusIcon:SetScript("OnLeave", hideTooltip)
@@ -789,7 +894,7 @@ function H.Toggle(msg)
         H.InitStatusIcon()
         if statusIcon then
             statusIcon:ClearAllPoints()
-            statusIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -220, -140)
+            statusIcon:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", STATUS_ICON_DEFAULT_X, STATUS_ICON_DEFAULT_Y)
             statusIcon:Show()
             HelpingHandDB.iconPos = nil
         end

@@ -1,4 +1,4 @@
-HelpingHandGuild = { version = "0.2.0" }
+HelpingHandGuild = { version = "0.2.1" }
 local G = HelpingHandGuild
 
 G.COLORS = {
@@ -18,6 +18,7 @@ function G.Init()
     if HelpingHandGuildDB.showTooltips == nil then HelpingHandGuildDB.showTooltips = true end
     if HelpingHandGuildDB.showLiquidationTooltips == nil then HelpingHandGuildDB.showLiquidationTooltips = true end
     if HelpingHandGuildDB.showLauncherIcon == nil then HelpingHandGuildDB.showLauncherIcon = true end
+    if type(HelpingHandGuildDB.minimapAngle) ~= "number" then HelpingHandGuildDB.minimapAngle = 220 end
     G.RebuildIndex()
 end
 

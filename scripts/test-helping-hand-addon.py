@@ -36,10 +36,11 @@ if not state:
     raise SystemExit("Could not create the Lua test state.")
 try:
     count = 0
-    for path in sorted((ROOT / "addon/HelpingHand").glob("*.lua")):
-        check(state, lua.luaL_loadfilex(state, str(path).encode(), b"t"))
-        lua.lua_settop(state, 0)
-        count += 1
+    for addon_dir in ("addon/HelpingHand", "addon/HelpingHandGuild"):
+        for path in sorted((ROOT / addon_dir).glob("*.lua")):
+            check(state, lua.luaL_loadfilex(state, str(path).encode(), b"t"))
+            lua.lua_settop(state, 0)
+            count += 1
     print(f"Lua syntax checks passed for {count} addon files.", flush=True)
     lua.luaL_openlibs(state)
     check(state, lua.luaL_loadfilex(state, str(ROOT / "tests/helping-hand-addon.test.lua").encode(), b"t"))
