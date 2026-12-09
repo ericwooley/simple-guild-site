@@ -2,10 +2,13 @@
 ## Title: Helping Hand Guild
 ## Notes: In-game guild bank browser, crafter lookup, tooltips, and macros
 ## Author: Band of the Helping Hand
-## Version: 0.2.1
+## Version: 0.3.0
 ## SavedVariables: HelpingHandGuildDB
+PublicKey.lua
 GuildData.lua
 Core.lua
+Crypto.lua
+Sync.lua
 Tooltips.lua
 Chat.lua
 UI.lua

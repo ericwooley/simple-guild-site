@@ -1,4 +1,4 @@
-HelpingHandGuild = { version = "0.2.1" }
+HelpingHandGuild = { version = "0.3.0" }
 local G = HelpingHandGuild
 
 G.COLORS = {
@@ -38,6 +38,9 @@ function G.Print(msg)
 end
 
 function G.Data()
+    if G.Sync and type(G.Sync.GetEffectiveData) == "function" then
+        return G.Sync.GetEffectiveData()
+    end
     return type(HelpingHandGuild_Data) == "table" and HelpingHandGuild_Data or {}
 end
 

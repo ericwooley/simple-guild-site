@@ -147,13 +147,13 @@ func (a *App) ensureBundledAddonsInstalled() {
 			name:          "HelpingHand",
 			tocFile:       "HelpingHand.toc",
 			zipBytes:      bundledHelpingHandZip,
-			preserveFiles: map[string]bool{"SyncData.lua": true},
+			preserveFiles: map[string]bool{"SyncData.lua": true, "P2PData.lua": true},
 		},
 		{
 			name:          "HelpingHandGuild",
 			tocFile:       "HelpingHandGuild.toc",
 			zipBytes:      bundledHelpingHandGuildZip,
-			preserveFiles: map[string]bool{"GuildData.lua": true},
+			preserveFiles: map[string]bool{"GuildData.lua": true, "PublicKey.lua": true},
 		},
 	}
 	var updated []string

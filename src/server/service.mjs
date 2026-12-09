@@ -26,6 +26,7 @@ import { buildShortFeedbackUrl, getOrCreateFeedbackShortUrl, loadCachedFeedbackS
 import { rollupDonationTransactions } from './activityRollup.mjs';
 import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, buildStatusUpdateParts, sanitizeProfilePlug } from './activityHighlights.mjs';
 import { buildBankAnalytics } from './bankAnalytics.mjs';
+import { buildSignedGuildP2pBundle, getOrCreateAddonSigningKey } from './addonP2p.mjs';
 const DEFAULT_RECAP_SETTINGS = () => ({ prefix: '', postfix: '', days: 7, includePrefix: true, includeRecap: true, includeQuotes: true, includeBank: true, includeLiquidation: true, liquidationDays: 7, liquidationExcludedItemIds: [], includeLeaderboard: true, includePostfix: true });
 const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,recapSettings:DEFAULT_RECAP_SETTINGS(),news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
@@ -1463,9 +1464,26 @@ export async function getGuildAddonData(request) {
     };
   });
 
+  const p2pMacros = (data.macros ?? []).map(m => ({
+    title: String(m.title || ''),
+    body: renderMacroTemplate(m.body, {
+      shortLink: `${siteOrigin}/feedback`,
+      characterName: '',
+      guildName,
+      siteOrigin,
+    }),
+  }));
+
+  const p2p = await buildSignedGuildP2pBundle(
+    getPool(),
+    data.guild.id,
+    { guildName, summary, bank, recipes, members, activity, frontMessage, news, macros: p2pMacros },
+    Math.floor(nowMs / 1000)
+  );
+
   return {
     ok: true,
-    updatedAt: Math.floor(nowMs / 1000),
+    updatedAt: p2p.ts,
     guildName,
     summary,
     bank,
@@ -1475,7 +1493,13 @@ export async function getGuildAddonData(request) {
     frontMessage,
     news,
     macros,
+    p2p,
   };
+}
+
+export async function getAddonSigningPublicKey() {
+  const key = await getOrCreateAddonSigningKey(getPool());
+  return { keyId: key.keyId, pubMod: key.pubMod, pubExp: key.pubExp };
 }
 export async function handleAction(request, address) {
   requireOrigin(request);

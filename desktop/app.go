@@ -552,6 +552,17 @@ func (a *App) syncInternal(onlyIfChanged bool) (BridgeStatus, error) {
 
 	token, body, payload, err := ReadOutbox(filePath)
 	if err != nil {
+		// Even when Scout has no pending outbox yet, still refresh Kit/Scout downloads if authenticated.
+		if sessionVal != "" {
+			if _, urlErr := validateSiteURL(siteURL); urlErr == nil {
+				a.mu.Lock()
+				needsPull := !onlyIfChanged || a.addonPullFailed || a.lastAddonPull.IsZero() || time.Since(a.lastAddonPull) >= 60*time.Second
+				a.mu.Unlock()
+				if needsPull {
+					_ = a.refreshAddonDownloads(siteURL, sessionVal, "", filePath)
+				}
+			}
+		}
 		a.mu.Lock()
 		a.lastErr = err.Error()
 		status := a.statusLocked()

@@ -911,8 +911,22 @@ local function buildSettingsPane(parent)
     end)
 
     makeSettingsSection(p, 4, -278, "Sync & Slash Commands")
+    local syncNowBtn = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    syncNowBtn:SetSize(166, 24)
+    syncNowBtn:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -300)
+    syncNowBtn:SetText("Sync with guild peers")
+    syncNowBtn:SetScript("OnClick", function()
+        if G.Sync and G.Sync.RequestSync then
+            if G.Sync.RequestSync() then
+                G.Print("Checking online guild peers for signed updates...")
+            else
+                G.Print("Server public key is not pinned yet. Download Kit from the guild website or sync via Bridge.")
+            end
+        end
+    end)
+
     p.infoText = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    p.infoText:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -300)
+    p.infoText:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -332)
     p.infoText:SetWidth(570)
     p.infoText:SetJustifyH("LEFT")
     p.infoText:SetTextColor(0.82, 0.80, 0.74)
@@ -934,10 +948,14 @@ local function refreshSettingsPane()
     local recipeCount = type(d.recipes) == "table" and #d.recipes or 0
     local memberCount = type(d.members) == "table" and #d.members or 0
     local syncLine = formatSyncAge(d.updatedAt)
+    local pinnedKey = G.Sync and G.Sync.GetPinnedPublicKey and G.Sync.GetPinnedPublicKey() or nil
+    local keyLine = pinnedKey and ("Key " .. tostring(pinnedKey.keyId)) or "No server key pinned"
+    local p2pStatus = (G.Sync and G.Sync.statusText) or "Idle"
     p.infoText:SetText(
-        "Addon version: v" .. tostring(G.version or "0.2.1") .. "  ·  " .. syncLine .. "\n" ..
+        "Addon version: v" .. tostring(G.version or "0.3.0") .. "  ·  " .. syncLine .. "  ·  " .. keyLine .. "\n" ..
+        "P2P status: " .. tostring(p2pStatus) .. "\n" ..
         "Synced data: " .. bankCount .. " bank items · " .. recipeCount .. " recipes · " .. memberCount .. " members\n" ..
-        "Slash commands: /hhg (or /guildhall) [bank | liq | crafters | members | activity | guild | settings | minimap]"
+        "Slash commands: /hhg [bank | liq | crafters | members | activity | guild | settings | sync | minimap]"
     )
 end
 
@@ -1406,11 +1424,27 @@ function G.InitLauncherIcon()
     G.UpdateMinimapButtonPosition()
 end
 
+function G.OnSyncUpdate()
+    if frame and frame:IsShown() then
+        refreshList()
+    end
+end
+
 function G.Toggle(msg)
     G.Init()
     local arg = type(msg) == "string" and msg:lower():match("^%s*(%S+)") or ""
     if arg == "icon" or arg == "minimap" then
         G.ResetMinimapButton()
+        return
+    end
+    if arg == "sync" then
+        if G.Sync and G.Sync.RequestSync then
+            if G.Sync.RequestSync() then
+                G.Print("Checking online guild peers for signed updates...")
+            else
+                G.Print("Server public key is not pinned yet. Download Kit from the guild website or sync via Bridge.")
+            end
+        end
         return
     end
     if arg == "liq" then arg = "liquidation" end
