@@ -325,6 +325,19 @@ export async function loadAhPriceMap(db, itemIds, { region = 'us', ruleset = 'Ro
   return map;
 }
 
+export async function loadAhSnapshotObservedAt(db, { region = 'us', ruleset = 'Roleplay PvP', faction = 'Alliance' } = {}) {
+  const safeRegion = ['us', 'eu', 'kr', 'tw'].includes(region) ? region : 'us';
+  const safeRuleset = normalizeRuleset(ruleset);
+  const safeFaction = normalizeFaction(faction);
+  const res = await db.query(
+    `SELECT max(observed_at) AS "observedAt" FROM item_ah_prices WHERE region=$1 AND ruleset=$2 AND faction=$3`,
+    [safeRegion, safeRuleset, safeFaction]
+  );
+  const raw = res.rows[0]?.observedAt ?? null;
+  if (!raw) return null;
+  return raw instanceof Date ? raw.toISOString() : String(raw);
+}
+
 export async function importBankTransactions(db, guildId, rawEntries = [], region = 'us', fetcher = fetch, prefetchedPrices = null, ahContext = null) {
   if (!Array.isArray(rawEntries) || !rawEntries.length) return { imported: 0, priced: 0 };
 

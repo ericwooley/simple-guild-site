@@ -200,9 +200,9 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
           {bankAnalytics.summary.cashEstimated && <span class="roster-meta">Estimated from ledger</span>}
         </div>
         <div class="treasury-stat">
-          <span class="treasury-label">Items value</span>
+          <span class="treasury-label">Est. assets value</span>
           <strong class="treasury-value donation-value">{bankAnalytics.summary.itemValueFormatted}</strong>
-          <span class="roster-meta">AH market / vendor</span>
+          <span class="roster-meta">{bankAnalytics.summary.ahObservedAt ? <>AH prices as of <LocalTime value={bankAnalytics.summary.ahObservedAt} /></> : 'AH market / vendor'}</span>
         </div>
         <div class="treasury-stat">
           <span class="treasury-label">Total treasury</span>

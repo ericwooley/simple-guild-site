@@ -113,8 +113,9 @@ test('buildGuildChatHighlights attaches prefix and postfix messages within WoW c
   }
 });
 
-test('buildGuildChatHighlights includes bank gold status and items over liquidation age', () => {
+test('buildGuildChatHighlights includes bank gold status, AH asset estimate, and items over liquidation age', () => {
   const now = Date.parse('2026-12-02T18:00:00Z');
+  const twoHoursAgo = new Date(now - 2 * 3600 * 1000).toISOString();
   const tenDaysAgo = new Date(now - 10 * 86400 * 1000).toISOString();
   const twoDaysAgo = new Date(now - 2 * 86400 * 1000).toISOString();
   const messages = buildCombinedGuildUpdateMessages({
@@ -138,6 +139,8 @@ test('buildGuildChatHighlights includes bank gold status and items over liquidat
           { label: 'Linda Helpinghand', copper: 120000 },
         ],
         itemValueCopper: 1250000,
+        ahPricedUnique: 14,
+        ahObservedAt: twoHoursAgo,
         uniqueItems: 18,
       },
     },
@@ -149,7 +152,10 @@ test('buildGuildChatHighlights includes bank gold status and items over liquidat
     ],
   });
   const combined = messages.join(' ');
-  assert.ok(combined.includes('Guild bank: 42g gold (30g vault, 12g Linda Helpinghand), 125g in items, 18 unique'));
+  assert.ok(
+    combined.includes('Guild bank: ~167g est. total (42g gold [30g vault, 12g Linda Helpinghand] + ~125g est. assets at AH prices, scanned 2h ago; 18 unique)'),
+    `Unexpected bank treasury line: ${combined}`
+  );
   assert.ok(combined.includes('Claim before liquidation (7d+ in bank, 2):'));
   assert.ok(combined.includes('Green Iron Hauberk (Lv24)'));
   assert.ok(combined.includes('Wicked Dagger (Lv19)'));
@@ -160,6 +166,27 @@ test('buildGuildChatHighlights includes bank gold status and items over liquidat
     assert.ok(!msg.includes('|'));
     assert.ok(msg.length <= 255);
   }
+
+  // Without ahObservedAt timestamp, still labels as last AH scan; vendor-only falls back cleanly
+  const noScanTs = buildCombinedGuildUpdateMessages({
+    includeRecap: false,
+    includeQuotes: false,
+    includeLeaderboard: false,
+    includeLiquidation: false,
+    includeBank: true,
+    bankAnalytics: { summary: { hasCashData: true, cashCopper: 280000, itemValueCopper: 100000, uniqueItems: 46 } },
+  });
+  assert.equal(noScanTs[0], '/g Guild bank: ~38g est. total (28g gold + ~10g est. assets at last AH scan; 46 unique)');
+
+  const vendorOnly = buildCombinedGuildUpdateMessages({
+    includeRecap: false,
+    includeQuotes: false,
+    includeLeaderboard: false,
+    includeLiquidation: false,
+    includeBank: true,
+    bankAnalytics: { summary: { hasCashData: true, cashCopper: 280000, itemValueCopper: 100000, ahPricedUnique: 0, ahObservedAt: null, uniqueItems: 46 } },
+  });
+  assert.equal(vendorOnly[0], '/g Guild bank: ~38g est. total (28g gold + ~10g est. assets at vendor value; 46 unique)');
 });
 
 test('buildGuildLeaderboardMessages rolls up alt scores into primary and avoids truncating 5th place', () => {

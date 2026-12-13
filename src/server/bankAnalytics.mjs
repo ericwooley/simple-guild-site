@@ -28,21 +28,29 @@ export function buildBankAnalytics({
   bankCashCopper = null,
   cashSources = [],
   valueSnapshots = [],
+  ahObservedAt = null,
   nowMs = Date.now(),
 } = {}) {
   // 1. Current item value & category breakdown
   let itemValueCopper = 0;
+  let ahItemValueCopper = 0;
+  let ahPricedUnique = 0;
   let vendorValueCopper = 0;
   let totalUnits = 0;
   const categoryTotals = new Map();
 
   for (const item of bank) {
     const qty = Math.max(0, Number(item.count) || 0);
-    const unitMarket = Number(item.ahPriceCopper ?? item.vendorPriceCopper ?? 0) || 0;
+    const unitAh = Number(item.ahPriceCopper ?? 0) || 0;
     const unitVendor = Number(item.vendorPriceCopper ?? 0) || 0;
+    const unitMarket = unitAh > 0 ? unitAh : unitVendor;
     const stackMarket = qty * unitMarket;
     const stackVendor = qty * unitVendor;
     itemValueCopper += stackMarket;
+    if (unitAh > 0) {
+      ahItemValueCopper += qty * unitAh;
+      ahPricedUnique += 1;
+    }
     vendorValueCopper += stackVendor;
     totalUnits += qty;
 
@@ -165,6 +173,9 @@ export function buildBankAnalytics({
       cashSources: (cashSources || []).filter(s => s && Number(s.copper) > 0),
       itemValueCopper,
       itemValueFormatted: formatCopper(itemValueCopper),
+      ahItemValueCopper,
+      ahPricedUnique,
+      ahObservedAt: ahObservedAt || null,
       vendorValueCopper,
       vendorValueFormatted: formatCopper(vendorValueCopper),
       totalValueCopper,

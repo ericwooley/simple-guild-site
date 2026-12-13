@@ -23,10 +23,14 @@ test('buildBankAnalytics computes treasury totals, category breakdown, daily ser
     { txType: 'withdraw', isDonation: false, moneyCopper: 0, totalVendorCopper: 3000, occurredAt: '2026-11-28T12:00:00Z' },
   ];
 
-  const analytics = buildBankAnalytics({ bank, bankTransactions: txs, nowMs: now });
+  const ahObservedAt = '2026-11-28T18:00:00Z';
+  const analytics = buildBankAnalytics({ bank, bankTransactions: txs, ahObservedAt, nowMs: now });
   assert.equal(analytics.summary.cashCopper, 25000);
   assert.equal(analytics.summary.cashEstimated, true);
   assert.equal(analytics.summary.itemValueCopper, 15000);
+  assert.equal(analytics.summary.ahItemValueCopper, 10000);
+  assert.equal(analytics.summary.ahPricedUnique, 1);
+  assert.equal(analytics.summary.ahObservedAt, ahObservedAt);
   assert.equal(analytics.summary.totalValueCopper, 40000);
   assert.equal(analytics.summary.totalUnits, 21);
   assert.equal(analytics.categories.length, 2);

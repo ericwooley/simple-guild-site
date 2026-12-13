@@ -21,7 +21,7 @@ import { donationHonorPoints, helpingPointsForLevel, reputationStanding } from '
 import { percentileQualityClass } from './rarity.mjs';
 import { loadAccountCharacterProfessions, loadGuildState, saveGuildState } from './guildStore.mjs';
 import { sanitizeNewsHtml, stripHtmlText } from './sanitizeHtml.mjs';
-import { fetchForeverAhSnapshot, formatCopper, importBankTransactions, loadAhPriceMap, lookupMissingVendorPrices, prefetchVendorPrices, refreshGuildTransactionPrices, resolveGuildAhContext, saveFetchedCatalogItems } from './itemPrices.mjs';
+import { fetchForeverAhSnapshot, formatCopper, importBankTransactions, loadAhPriceMap, loadAhSnapshotObservedAt, lookupMissingVendorPrices, prefetchVendorPrices, refreshGuildTransactionPrices, resolveGuildAhContext, saveFetchedCatalogItems } from './itemPrices.mjs';
 import { buildShortFeedbackUrl, getOrCreateFeedbackShortUrl, loadCachedFeedbackShortUrls, renderMacroTemplate } from './feedbackLinks.mjs';
 import { rollupDonationTransactions } from './activityRollup.mjs';
 import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, buildStatusUpdateParts, sanitizeProfilePlug } from './activityHighlights.mjs';
@@ -983,7 +983,10 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     : [];
   const catalogById = new Map(catalogRows.map(r => [r.itemId, r]));
   const ahContext = await resolveGuildAhContext(getPool(), guild);
-  const ahPriceMap = bankItemIds.length ? await loadAhPriceMap(getPool(), bankItemIds, ahContext) : new Map();
+  const [ahPriceMap, ahObservedAt] = await Promise.all([
+    bankItemIds.length ? loadAhPriceMap(getPool(), bankItemIds, ahContext) : Promise.resolve(new Map()),
+    loadAhSnapshotObservedAt(getPool(), ahContext).catch(() => null),
+  ]);
   const itemDonationRows = bankItemIds.length
     ? (await getPool().query(
         `SELECT item_id AS "itemId", suffix_id AS "suffixId", actor_name AS "actorName", occurred_at AS "occurredAt"
@@ -1087,6 +1090,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     bankCashCopper,
     cashSources,
     valueSnapshots,
+    ahObservedAt,
   });
   if (output.bankAnalytics.summary.totalValueCopper > 0) {
     const latestSnap = valueSnapshots[valueSnapshots.length - 1];

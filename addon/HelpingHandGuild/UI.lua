@@ -698,7 +698,7 @@ local function renderGuild(q)
         local s = d.summary
         local parts = {}
         if s.bankGold and s.bankGold ~= "" then parts[#parts + 1] = "Gold: " .. s.bankGold end
-        if s.bankValue and s.bankValue ~= "" then parts[#parts + 1] = "Items: " .. s.bankValue end
+        if s.bankValue and s.bankValue ~= "" then parts[#parts + 1] = "Est. assets (AH): " .. s.bankValue end
         parts[#parts + 1] = tostring(s.uniqueItems or 0) .. " unique items"
         if (s.liquidationCount or 0) > 0 then
             parts[#parts + 1] = tostring(s.liquidationCount) .. " items over " .. tostring(s.liquidationDays or 7) .. "d (liquidation eligible)"

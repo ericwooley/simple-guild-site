@@ -184,28 +184,68 @@ function compactChatCopper(copper) {
   return `${c}c`;
 }
 
-function buildBankTreasurySegment({ bankAnalytics = null } = {}) {
+function formatAhScanAge(isoOrMs, nowMs = Date.now()) {
+  const ms = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs || '');
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const diffMs = Math.max(0, nowMs - ms);
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 2) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+function buildBankTreasurySegment({ bankAnalytics = null, nowMs = Date.now() } = {}) {
   const summary = bankAnalytics?.summary;
-  const hasCash = Boolean(summary && (summary.hasCashData || summary.cashEstimated === false || (Number(summary.cashCopper) || 0) > 0));
-  if (summary && (hasCash || summary.itemValueCopper > 0 || summary.uniqueItems > 0)) {
-    const parts = [];
-    if (hasCash) {
-      const totalGold = `${compactChatCopper(summary.cashCopper)} gold`;
-      const sources = Array.isArray(summary.cashSources) ? summary.cashSources.filter(s => s && Number(s.copper) > 0) : [];
-      if (sources.length > 1) {
-        const breakdown = sources.map(s => `${compactChatCopper(s.copper)} ${s.label}`).join(', ');
-        parts.push(`${totalGold} (${breakdown})`);
-      } else {
-        parts.push(totalGold);
-      }
-    }
-    if (summary.itemValueCopper > 0) parts.push(`${compactChatCopper(summary.itemValueCopper)} in items`);
-    if (summary.uniqueItems > 0) parts.push(`${summary.uniqueItems} unique`);
-    if (parts.length) {
-      return [`Guild bank: ${parts.join(', ')}`];
+  const cashCopper = Math.max(0, Number(summary?.cashCopper) || 0);
+  const itemValueCopper = Math.max(0, Number(summary?.itemValueCopper) || 0);
+  const uniqueItems = Math.max(0, Number(summary?.uniqueItems) || 0);
+  const hasCash = Boolean(summary && (summary.hasCashData || summary.cashEstimated === false || cashCopper > 0));
+
+  if (!summary || (!hasCash && itemValueCopper <= 0 && uniqueItems <= 0)) {
+    return [];
+  }
+
+  let cashText = '';
+  if (hasCash) {
+    const totalGold = `${compactChatCopper(cashCopper)} gold`;
+    const sources = Array.isArray(summary.cashSources) ? summary.cashSources.filter(s => s && Number(s.copper) > 0) : [];
+    if (sources.length > 1) {
+      const breakdown = sources.map(s => `${compactChatCopper(s.copper)} ${s.label}`).join(', ');
+      cashText = `${totalGold} [${breakdown}]`;
+    } else {
+      cashText = totalGold;
     }
   }
-  return [];
+
+  let assetText = '';
+  if (itemValueCopper > 0) {
+    const isVendorOnly = summary.ahPricedUnique === 0 && !summary.ahObservedAt;
+    if (isVendorOnly) {
+      assetText = `~${compactChatCopper(itemValueCopper)} est. assets at vendor value`;
+    } else {
+      const scanAge = formatAhScanAge(summary.ahObservedAt, nowMs);
+      assetText = scanAge
+        ? `~${compactChatCopper(itemValueCopper)} est. assets at AH prices, scanned ${scanAge}`
+        : `~${compactChatCopper(itemValueCopper)} est. assets at last AH scan`;
+    }
+  }
+
+  if (hasCash && itemValueCopper > 0) {
+    const totalCopper = cashCopper + itemValueCopper;
+    const uniquePart = uniqueItems > 0 ? `; ${uniqueItems} unique` : '';
+    return [`Guild bank: ~${compactChatCopper(totalCopper)} est. total (${cashText} + ${assetText}${uniquePart})`];
+  }
+  if (itemValueCopper > 0) {
+    const uniquePart = uniqueItems > 0 ? ` (${uniqueItems} unique)` : '';
+    return [`Guild bank: ${assetText}${uniquePart}`];
+  }
+  const parts = [];
+  if (hasCash) parts.push(cashText);
+  if (uniqueItems > 0) parts.push(`${uniqueItems} unique`);
+  return parts.length ? [`Guild bank: ${parts.join(', ')}`] : [];
 }
 
 function isGearItemClass(itemClass) {
@@ -262,7 +302,7 @@ function buildLiquidationSegment({ bank = [], nowMs = Date.now(), liquidationDay
 
 function buildBankHighlightSegments({ bank = [], bankAnalytics = null, nowMs = Date.now(), formatCopper = (v) => `${Number(v || 0)}c`, includeLiquidation = true, liquidationDays = 7, excludedItemIds = [] } = {}) {
   return [
-    ...buildBankTreasurySegment({ bankAnalytics, formatCopper }),
+    ...buildBankTreasurySegment({ bankAnalytics, nowMs }),
     ...(includeLiquidation ? buildLiquidationSegment({ bank, nowMs, liquidationDays, excludedItemIds }) : []),
   ];
 }
@@ -540,7 +580,7 @@ export function buildCombinedGuildUpdateMessages({
     : [];
 
   const bankSegments = [
-    ...(includeBank ? buildBankTreasurySegment({ bankAnalytics }) : []),
+    ...(includeBank ? buildBankTreasurySegment({ bankAnalytics, nowMs }) : []),
     ...(includeLiquidation ? buildLiquidationSegment({ bank, nowMs, liquidationDays, excludedItemIds: liquidationExcludedItemIds }) : []),
   ];
   const bankBody = bankSegments.length ? stripPrefixAndPart(packGuildChatMessages(bankSegments, { maxLen })) : [];
@@ -594,7 +634,7 @@ export function buildStatusUpdateParts({
     byDays[String(d)] = strip(buildGuildChatHighlights(activityFeed, { guildName, days: d, nowMs, formatCopper, maxLen, includeQuotes: false }));
     quotesByDays[String(d)] = strip(packGuildChatMessages(buildThankYouQuoteSegments(activityFeed, { days: d, nowMs, maxQuotes: 2 }), { maxLen }));
   }
-  const bankTreasury = strip(packGuildChatMessages(buildBankTreasurySegment({ bankAnalytics }), { maxLen }));
+  const bankTreasury = strip(packGuildChatMessages(buildBankTreasurySegment({ bankAnalytics, nowMs }), { maxLen }));
   const liquidation = strip(packGuildChatMessages(buildLiquidationSegment({ bank, nowMs, liquidationDays, excludedItemIds: liquidationExcludedItemIds }), { maxLen }));
   const leaderboard = strip(buildGuildLeaderboardMessages(roster, { guildName, formatCopper, maxLen, reputationOnly: false }));
   const leaderboardRepOnly = strip(buildGuildLeaderboardMessages(roster, { guildName, formatCopper, maxLen, reputationOnly: true }));
