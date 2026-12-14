@@ -2066,6 +2066,33 @@ export async function handleAction(request, address) {
         [guild.id, prefix || null, postfix || null, JSON.stringify(config)]
       );
       return { ok: true, message: 'Status update settings saved. Sync in the desktop app to update /hh update.' };
+    } else if (body.action === 'toggle-liquidation-exclusion') {
+      need(access.isGuildMaster, 'Only the Guild Master can update liquidation exclusions.');
+      const itemId = Number(body.itemId);
+      need(Number.isSafeInteger(itemId) && itemId > 0, 'Provide a valid item ID.', 400);
+      const exclude = body.exclude === true || body.exclude === 'true' || body.exclude === '1';
+      const rcRow = (await db.query(`SELECT recap_config FROM guilds WHERE id=$1`, [guild.id])).rows[0];
+      const existing = rcRow?.recap_config && typeof rcRow.recap_config === 'object' ? rcRow.recap_config : {};
+      const currentIds = Array.isArray(existing.liquidationExcludedItemIds)
+        ? [...new Set(existing.liquidationExcludedItemIds.map(v => Number(v)).filter(n => Number.isSafeInteger(n) && n > 0))]
+        : [];
+      let nextIds;
+      if (exclude) {
+        need(currentIds.includes(itemId) || currentIds.length < 500, 'Liquidation exclusion limit (500 items) reached.', 400);
+        nextIds = currentIds.includes(itemId) ? currentIds : [...currentIds, itemId];
+      } else {
+        nextIds = currentIds.filter(id => id !== itemId);
+      }
+      const nextConfig = {
+        ...existing,
+        liquidationExcludedItemIds: nextIds,
+      };
+      await db.query(`UPDATE guilds SET recap_config=$2::jsonb WHERE id=$1`, [guild.id, JSON.stringify(nextConfig)]);
+      return {
+        ok: true,
+        excluded: exclude,
+        message: exclude ? 'Item excluded from liquidation.' : 'Item returned to liquidation tracking.',
+      };
     } else if (body.action === 'publish-news' || body.action === 'edit-news') {
       requirePermission('manageAnnouncements','Your selected character cannot manage guild news.');
       const title = typeof body.title === 'string' ? body.title.trim() : '';

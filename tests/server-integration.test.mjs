@@ -175,6 +175,13 @@ test('PostgreSQL sessions, permissions, tokens, imports, requests, titles and of
     assert.equal(sharedPortal.guildBankHistory.length,1);
     assert.equal((await upload(shared,sharedToken)).duplicate,true);
     assert.equal((await getPortalData(req('/bank',null,member))).guildBankHistory.length,1);
+    await assert.rejects(()=>act({action:'toggle-liquidation-exclusion',itemId:118,exclude:'1'},member));
+    const exclOn = await act({action:'toggle-liquidation-exclusion',itemId:118,exclude:'1'},owner);
+    assert.equal(exclOn.excluded,true);
+    assert.deepEqual((await getPortalData(req('/bank',null,owner))).recapSettings.liquidationExcludedItemIds,[118]);
+    const exclOff = await act({action:'toggle-liquidation-exclusion',itemId:118,exclude:'0'},owner);
+    assert.equal(exclOff.excluded,false);
+    assert.deepEqual((await getPortalData(req('/bank',null,owner))).recapSettings.liquidationExcludedItemIds,[]);
     await assert.rejects(()=>upload({...shared,snapshotId:'member-shared'},memberToken));
     await assert.rejects(()=>finishBattleNet(callback,fakeFetch));
   } finally {

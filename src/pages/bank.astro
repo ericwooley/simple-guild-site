@@ -11,12 +11,20 @@ import ProfileStatsBadge from '../components/ProfileStatsBadge.astro';
 import { getPortalData } from '../server/service.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 import { formatRelativeAge } from '../server/bankAnalytics.mjs';
+import {
+  SOON_WINDOW_OPTIONS,
+  annotateBankLiquidation,
+  buildExpiredCopyText,
+  compareLiquidationUrgency,
+  defaultSoonWindowHours,
+  normalizeSoonWindowHours,
+} from '../server/bankLiquidation.mjs';
 import { rankQualityClass } from '../server/rarity.mjs';
 
-const {account, guild, roster, bank, bankTransactions, guildBankHistory, bankAnalytics, characters, requests, isGuildMaster, permissions, profileBadges = {}} = await getPortalData(Astro.request);
+const {account, guild, roster, bank, bankTransactions, guildBankHistory, bankAnalytics, characters, requests, isGuildMaster, permissions, recapSettings, profileBadges = {}} = await getPortalData(Astro.request);
 const canViewLedger = isGuildMaster || permissions.approveBankRequests || permissions.manageGuildSync;
 const rawTab = Astro.url.searchParams.get('tab');
-const tab = rawTab === 'requests' ? 'requests' : rawTab === 'history' ? 'history' : rawTab === 'shared-history' ? 'shared-history' : rawTab === 'analytics' ? 'analytics' : (rawTab === 'ledger' && canViewLedger ? 'ledger' : 'stock');
+const tab = rawTab === 'liquidation' ? 'liquidation' : rawTab === 'requests' ? 'requests' : rawTab === 'history' ? 'history' : rawTab === 'shared-history' ? 'shared-history' : rawTab === 'analytics' ? 'analytics' : (rawTab === 'ledger' && canViewLedger ? 'ledger' : 'stock');
 const q = Astro.url.searchParams.get('q')?.trim() || '';
 const sortBy = Astro.url.searchParams.get('sort') || 'name';
 const favorites = Astro.url.searchParams.get('favorites') === '1';
@@ -25,6 +33,8 @@ const itemClass = Astro.url.searchParams.get('itemClass') || '';
 const itemSubclass = Astro.url.searchParams.get('itemSubclass') || '';
 const slotFilter = Astro.url.searchParams.get('slot') || '';
 const qualityFilter = Astro.url.searchParams.get('quality') || '';
+const rawStockLiq = Astro.url.searchParams.get('liq') || '';
+const stockLiqFilter = ['actionable', 'expired', 'soon', 'excluded'].includes(rawStockLiq) ? rawStockLiq : '';
 const minReqParam = Astro.url.searchParams.get('minReq')?.trim() || '';
 const maxReqParam = Astro.url.searchParams.get('maxReq')?.trim() || '';
 const minReq = minReqParam && /^\d+$/.test(minReqParam) ? Number(minReqParam) : 0;
@@ -33,25 +43,39 @@ const historyFilter = Astro.url.searchParams.get('history') || 'attributed';
 const historyPlayer = Astro.url.searchParams.get('player')?.trim() || '';
 const historyPlayerLower = historyPlayer.toLowerCase();
 
+const thresholdDays = recapSettings?.liquidationDays ?? 7;
+const defaultSoonHours = defaultSoonWindowHours(thresholdDays);
+const soonWindowHours = normalizeSoonWindowHours(Astro.url.searchParams.get('soon'), thresholdDays);
+const rawLiqStatus = Astro.url.searchParams.get('lstatus') || 'actionable';
+const liqStatus = ['actionable', 'expired', 'soon', 'excluded', 'all'].includes(rawLiqStatus) ? rawLiqStatus : 'actionable';
+const liquidationReport = annotateBankLiquidation(bank, {
+  liquidationDays: thresholdDays,
+  excludedItemIds: recapSettings?.liquidationExcludedItemIds ?? [],
+  soonWindowHours,
+});
+const annotatedBank = liquidationReport.items;
+const soonWindowChoices = SOON_WINDOW_OPTIONS.filter(opt => opt.hours !== 12 || thresholdDays <= 1 || soonWindowHours === 12);
+const expiredCopyText = buildExpiredCopyText(annotatedBank, liquidationReport.thresholdDays);
+
 const sharedHistoryPage = Math.max(1, Math.min(Math.ceil(guildBankHistory.length / 50) || 1, Number(Astro.url.searchParams.get('hpage')) || 1));
 const sharedHistoryRows = guildBankHistory.slice((sharedHistoryPage - 1) * 50, sharedHistoryPage * 50);
-const sourceLabels = new Map(bank.flatMap(item => item.banks.map(source => [source.name, source.sourceLabel])));
-const sourceNames = [...new Set(bank.flatMap(item => item.banks.map(bank => bank.name)))].sort((a, b) => a.localeCompare(b));
-const classNames = [...new Set(bank.map(item => item.itemClass).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
+const sourceLabels = new Map(annotatedBank.flatMap(item => item.banks.map(source => [source.name, source.sourceLabel])));
+const sourceNames = [...new Set(annotatedBank.flatMap(item => item.banks.map(bank => bank.name)))].sort((a, b) => a.localeCompare(b));
+const classNames = [...new Set(annotatedBank.map(item => item.itemClass).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
 const subclassNames = [...new Set(
-  bank
+  annotatedBank
     .filter(item => !itemClass || item.itemClass === itemClass)
     .map(item => item.itemSubclass)
     .filter(Boolean)
 )].sort((a, b) => String(a).localeCompare(String(b)));
-const slotNames = [...new Set(bank.map(item => item.inventoryType).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
+const slotNames = [...new Set(annotatedBank.map(item => item.inventoryType).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
 const qualityOrder = ['Poor', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
-const qualityNames = qualityOrder.filter(qn => bank.some(item => item.qualityName === qn));
+const qualityNames = qualityOrder.filter(qn => annotatedBank.some(item => item.qualityName === qn));
 
 const visibleTransactions = bankTransactions.filter(tx => tx.txType !== 'mailed');
 const historyPlayers = [...new Set(visibleTransactions.map(tx => tx.actorName).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
 
-const items = bank.filter(item => {
+const items = annotatedBank.filter(item => {
   const haystack = `${item.name} ${item.itemId} ${item.itemClass || ''} ${item.itemSubclass || ''} ${item.inventoryType || ''}`.toLowerCase();
   if (q && !haystack.includes(q.toLowerCase())) return false;
   if (favorites && !item.favorite) return false;
@@ -62,10 +86,17 @@ const items = bank.filter(item => {
   if (qualityFilter && item.qualityName !== qualityFilter) return false;
   if (minReq && (item.requiredLevel ?? 0) < minReq) return false;
   if (maxReq && (item.requiredLevel ?? 0) > maxReq) return false;
+  if (stockLiqFilter === 'actionable' && item.liquidation.status !== 'expired' && item.liquidation.status !== 'expiring-soon') return false;
+  if (stockLiqFilter === 'expired' && item.liquidation.status !== 'expired') return false;
+  if (stockLiqFilter === 'soon' && item.liquidation.status !== 'expiring-soon') return false;
+  if (stockLiqFilter === 'excluded' && item.liquidation.status !== 'excluded') return false;
   return true;
 });
 
 items.sort((a, b) => {
+  if (sortBy === 'expiring') {
+    return compareLiquidationUrgency(a, b);
+  }
   if (sortBy === 'oldest') {
     const ta = a.inBankSince ? (Date.parse(a.inBankSince) || Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
     const tb = b.inBankSince ? (Date.parse(b.inBankSince) || Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
@@ -85,6 +116,21 @@ items.sort((a, b) => {
   return a.name.localeCompare(b.name);
 });
 
+const liqItems = annotatedBank
+  .filter(item => {
+    const st = item.liquidation.status;
+    if (liqStatus === 'actionable' && st !== 'expired' && st !== 'expiring-soon') return false;
+    if (liqStatus === 'expired' && st !== 'expired') return false;
+    if (liqStatus === 'soon' && st !== 'expiring-soon') return false;
+    if (liqStatus === 'excluded' && st !== 'excluded') return false;
+    const haystack = `${item.name} ${item.itemId} ${item.itemClass || ''} ${item.itemSubclass || ''} ${item.inventoryType || ''}`.toLowerCase();
+    if (q && !haystack.includes(q.toLowerCase())) return false;
+    if (source && !item.banks.some(b => b.name === source)) return false;
+    if (itemClass && item.itemClass !== itemClass) return false;
+    return true;
+  })
+  .sort(compareLiquidationUrgency);
+
 const filteredHistory = visibleTransactions.filter(tx => {
   if (historyFilter === 'attributed' && !tx.actorName) return false;
   if (historyFilter === 'donations' && !tx.isDonation) return false;
@@ -98,6 +144,11 @@ const itemsTotalPages = Math.max(1, Math.ceil(items.length / itemPageSize));
 const rawPage = Number(Astro.url.searchParams.get('page') || '1');
 const itemPage = Number.isSafeInteger(rawPage) && rawPage >= 1 ? Math.min(rawPage, itemsTotalPages) : 1;
 const pageItems = items.slice((itemPage - 1) * itemPageSize, itemPage * itemPageSize);
+
+const liqTotalPages = Math.max(1, Math.ceil(liqItems.length / itemPageSize));
+const rawLiqPage = Number(Astro.url.searchParams.get('liqpage') || '1');
+const liqPage = Number.isSafeInteger(rawLiqPage) && rawLiqPage >= 1 ? Math.min(rawLiqPage, liqTotalPages) : 1;
+const pageLiqItems = liqItems.slice((liqPage - 1) * itemPageSize, liqPage * itemPageSize);
 
 const historyTotalPages = Math.max(1, Math.ceil(filteredHistory.length / pageSize));
 const rawHPage = Number(Astro.url.searchParams.get('hpage') || '1');
@@ -150,11 +201,15 @@ const bankUrl = (overrides: Record<string, string | number | null>, hash = '') =
     itemSubclass,
     slot: slotFilter,
     quality: qualityFilter,
+    liq: stockLiqFilter,
     minReq: minReq ? String(minReq) : '',
     maxReq: maxReq ? String(maxReq) : '',
+    lstatus: liqStatus === 'actionable' ? '' : liqStatus,
+    soon: soonWindowHours === defaultSoonHours ? '' : String(soonWindowHours),
     history: historyFilter === 'attributed' ? '' : historyFilter,
     player: historyPlayer,
     page: itemPage > 1 ? String(itemPage) : '',
+    liqpage: liqPage > 1 ? String(liqPage) : '',
     hpage: historyPage > 1 ? String(historyPage) : '',
     lpage: ledgerPage > 1 ? String(ledgerPage) : '',
     rpage: requestPage > 1 ? String(requestPage) : '',
@@ -162,10 +217,14 @@ const bankUrl = (overrides: Record<string, string | number | null>, hash = '') =
   };
   for (const [k, v] of Object.entries(overrides)) next[k] = v === null || v === undefined ? '' : String(v);
   if (next.tab === 'stock') next.tab = '';
+  if (next.tab !== 'liquidation') { next.lstatus = ''; next.liqpage = ''; }
   if (next.sort === 'name') next.sort = '';
+  if (next.lstatus === 'actionable') next.lstatus = '';
+  if (next.soon === String(defaultSoonHours)) next.soon = '';
   if (next.history === 'attributed') next.history = '';
   if (next.rstatus === 'open') next.rstatus = '';
   if (next.page === '1') next.page = '';
+  if (next.liqpage === '1') next.liqpage = '';
   if (next.hpage === '1') next.hpage = '';
   if (next.lpage === '1') next.lpage = '';
   if (next.rpage === '1') next.rpage = '';
@@ -175,8 +234,23 @@ const bankUrl = (overrides: Record<string, string | number | null>, hash = '') =
 };
 const historyUrl = (mode: string, playerOverride?: string) =>
   bankUrl({ tab: 'history', history: mode, player: playerOverride !== undefined ? playerOverride : historyPlayer, hpage: 1 });
+const liqStatusUrl = (statusMode: string) =>
+  bankUrl({ tab: 'liquidation', lstatus: statusMode, liqpage: 1 });
 const eligible = characters.filter(character => character.verified && character.guildRank);
 const qualityClass = (name: string | null | undefined) => name ? `quality-${name.toLowerCase()}` : '';
+const liqEmptyMessage = !bank.length
+  ? 'Sync your bank character from the Helping Hand addon to populate guild bank stock.'
+  : (q || source || itemClass)
+    ? 'No items match these filters.'
+    : liqStatus === 'expired'
+      ? `No bank items are currently past the ${liquidationReport.thresholdDays}-day liquidation threshold.`
+      : liqStatus === 'soon'
+        ? `No bank items are expiring within the next ${liquidationReport.soonWindowLabel}.`
+        : liqStatus === 'actionable'
+          ? `No bank items are expired or expiring within the next ${liquidationReport.soonWindowLabel}.`
+          : liqStatus === 'excluded'
+            ? 'No current bank items are excluded from liquidation.'
+            : 'No items match these filters.';
 ---
 <Layout title="Guild bank" account={account} guild={guild} characters={characters} isGuildMaster={isGuildMaster}>
   <div class="page-heading">
@@ -184,6 +258,16 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
     {account && (
       <div class="row-actions">
         <span class="badge">{items.length} of {bank.length} {bank.length === 1 ? 'item' : 'items'}</span>
+        {liquidationReport.counts.expired > 0 && (
+          <a class="badge badge-expired" href={bankUrl({ tab: 'liquidation', lstatus: 'expired', liqpage: 1, q: null, source: null, itemClass: null })}>
+            {liquidationReport.counts.expired} expired
+          </a>
+        )}
+        {liquidationReport.counts.expiringSoon > 0 && (
+          <a class="badge badge-expiring-soon" href={bankUrl({ tab: 'liquidation', lstatus: 'soon', liqpage: 1, q: null, source: null, itemClass: null })}>
+            {liquidationReport.counts.expiringSoon} expiring soon
+          </a>
+        )}
         {openRequestCount > 0 && <a class="badge" href={bankUrl({ tab: 'requests', rpage: 1 })}>{openRequestCount} open {openRequestCount === 1 ? 'request' : 'requests'}</a>}
         {(isGuildMaster || permissions.manageGuildSync) && (bank.length > 0 || bankTransactions.length > 0) && (
           <ActionForm action="refresh-vendor-prices" label="Refresh AH & item prices" class="inline-action" />
@@ -214,6 +298,7 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
     <div class="explorer-bar">
       <div class="explorer-tabs" role="tablist" aria-label="Guild bank view">
         <a class={`explorer-tab${tab === 'stock' ? ' explorer-tab-active' : ''}`} href={bankUrl({ tab: 'stock' })} aria-current={tab === 'stock' ? 'page' : undefined}>Bank stock ({bank.length})</a>
+        <a class={`explorer-tab${tab === 'liquidation' ? ' explorer-tab-active' : ''}`} href={bankUrl({ tab: 'liquidation', liqpage: 1 })} aria-current={tab === 'liquidation' ? 'page' : undefined}>Liquidation ({liquidationReport.counts.actionable})</a>
         <a class={`explorer-tab${tab === 'requests' ? ' explorer-tab-active' : ''}`} href={bankUrl({ tab: 'requests' })} aria-current={tab === 'requests' ? 'page' : undefined}>Requests ({openRequestCount})</a>
         <a class={`explorer-tab${tab === 'history' ? ' explorer-tab-active' : ''}`} href={bankUrl({ tab: 'history' })} aria-current={tab === 'history' ? 'page' : undefined}>Donation history ({visibleTransactions.filter(tx => Boolean(tx.actorName)).length})</a>
         <a class={`explorer-tab${tab === 'shared-history' ? ' explorer-tab-active' : ''}`} href="/bank?tab=shared-history" aria-current={tab === 'shared-history' ? 'page' : undefined}>Guild-bank history ({guildBankHistory.length})</a>
@@ -267,12 +352,22 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
             </select>
           </label>
         )}
+        <label>Liquidation
+          <select name="liq">
+            <option value="">Any status</option>
+            <option value="actionable" selected={stockLiqFilter === 'actionable'}>Expired &amp; expiring soon</option>
+            <option value="expired" selected={stockLiqFilter === 'expired'}>Expired only</option>
+            <option value="soon" selected={stockLiqFilter === 'soon'}>Expiring soon</option>
+            <option value="excluded" selected={stockLiqFilter === 'excluded'}>Excluded (keep)</option>
+          </select>
+        </label>
         <label class="level-range-field">Min level<input name="minReq" type="number" min="1" max="60" step="1" value={minReq || ''} placeholder="1" /></label>
         <label class="level-range-field">Max level<input name="maxReq" type="number" min="1" max="60" step="1" value={maxReq || ''} placeholder="60" /></label>
         <label>Bank source<select name="source"><option value="">All bank sources</option>{sourceNames.map(name => <option value={name} selected={source === name}>{sourceLabels.get(name) || name}</option>)}</select></label>
         <label>Sort by
           <select name="sort">
             <option value="name" selected={sortBy === 'name'}>Name (A–Z)</option>
+            <option value="expiring" selected={sortBy === 'expiring'}>Soonest to expire</option>
             <option value="oldest" selected={sortBy === 'oldest'}>Longest in bank</option>
             <option value="newest" selected={sortBy === 'newest'}>Most recently donated</option>
             <option value="value" selected={sortBy === 'value'}>Highest value</option>
@@ -323,6 +418,9 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
                   </svg>
                 </button>
                 <strong class={`roster-name ${qualityClass(item.qualityName)}`}>{item.name}</strong>
+                {item.liquidation.shortBadge && (
+                  <span class={`liq-pill liq-pill-${item.liquidation.status}`} title={item.liquidation.statusLabel}>{item.liquidation.shortBadge}</span>
+                )}
               </div>
               <span class={`roster-cell${!typeLabel ? ' roster-cell-muted' : ''}`}>{typeLabel || '—'}</span>
               <span class={`roster-cell${!(item.requiredLevel && item.requiredLevel > 0) ? ' roster-cell-muted' : ''}`}>{item.requiredLevel && item.requiredLevel > 0 ? item.requiredLevel : '—'}</span>
@@ -353,6 +451,10 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
                     <div><dt>Donated on</dt><dd><LocalTime value={item.donatedAt} fallback="Unknown" /></dd></div>
                   ) : item.inBankSince && (
                     <div><dt>In bank since</dt><dd><LocalTime value={item.inBankSince} fallback="Unknown" /></dd></div>
+                  )}
+                  <div><dt>Liquidation</dt><dd class={`liq-status-${item.liquidation.status}`}>{item.liquidation.statusLabel}</dd></div>
+                  {!item.liquidation.excluded && item.liquidation.expiresAt && (
+                    <div><dt>{item.liquidation.status === 'expired' ? 'Expired on' : 'Expires on'}</dt><dd><LocalTime value={item.liquidation.expiresAt} fallback="Unknown" /></dd></div>
                   )}
                   {item.ahPriceFormatted && <div><dt>AH market value</dt><dd class="donation-value">{item.ahPriceFormatted} each</dd></div>}
                   {item.vendorPriceFormatted && <div><dt>Vendor value</dt><dd class="donation-value">{item.vendorPriceFormatted} each</dd></div>}
@@ -400,48 +502,247 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
                       : 'All requestable stock is currently reserved.';
                   return <p class="notice">{msg}</p>;
                 })()}
+                {isGuildMaster && item.itemId > 0 && (
+                  <ActionForm
+                    action="toggle-liquidation-exclusion"
+                    label={item.liquidation.excluded ? 'Track for liquidation' : 'Exclude from liquidation'}
+                    values={{ itemId: String(item.itemId), exclude: item.liquidation.excluded ? '0' : '1' }}
+                    class="inline-action"
+                    buttonClass="btn-subtle"
+                  />
+                )}
               </div>
             </div>
           </details>
           );
         })}
       </div>
-      {eligible.length > 0 && guild && (
-        <dialog id="bank-request-dialog" class="desktop-settings-dialog bank-request-dialog" aria-labelledby="bank-request-title">
-          <div class="card-heading">
-            <h2 id="bank-request-title">Request item</h2>
-            <button id="bank-request-close" type="button" class="arcane-btn arcane-btn-secondary">Cancel</button>
-          </div>
-          <div class="bank-request-summary">
-            <span id="bank-request-stock" class="badge"></span>
-            <span id="bank-request-banks" class="roster-meta"></span>
-            <span id="bank-request-price" class="donation-value" hidden></span>
-          </div>
-          <ActionForm action="request-item" label="Send request" class="stacked-form" values={{ guildId: guild.id }}>
-            <input id="bank-request-item-key" type="hidden" name="itemKey" value="" />
-            <label>Character
-              <select id="bank-request-character" name="characterId" required>
-                {eligible.map(character => <option value={character.id} selected={character.isMain}>{character.name}</option>)}
-              </select>
-            </label>
-            <div class="bank-request-qty-field">
-              <label for="bank-request-qty">Quantity</label>
-              <div class="qty-stepper">
-                <button id="bank-request-qty-dec" type="button" class="btn-subtle" aria-label="Decrease quantity">−</button>
-                <input id="bank-request-qty" name="quantity" type="number" min="1" max="1" step="1" value="1" required />
-                <button id="bank-request-qty-inc" type="button" class="btn-subtle" aria-label="Increase quantity">+</button>
-                <button id="bank-request-qty-max" type="button" class="btn-subtle">Max</button>
-              </div>
-            </div>
-            <label>Reason / note (optional)
-              <textarea id="bank-request-note" name="note" rows="3" maxlength="300" placeholder="e.g., To make guild bags"></textarea>
-            </label>
-          </ActionForm>
-        </dialog>
-      )}
       <Pagination page={itemPage} totalPages={itemsTotalPages} totalItems={items.length} pageSize={itemPageSize} pageUrl={(p: number) => bankUrl({ page: p })} label="Bank inventory pagination" />
       {!items.length && <p class="notice">{bank.length ? 'No items match these filters.' : 'Sync your bank character from the Helping Hand addon to populate guild bank stock.'}</p>}
-    </> : tab === 'requests' ? (
+    </> : tab === 'liquidation' ? (
+      <GuildPanel id="bank-liquidation" title="Liquidation schedule" icon="notice">
+        <div class="treasury-strip" aria-label="Liquidation summary">
+          <div class="treasury-stat">
+            <span class="treasury-label">Expired (ready to liquidate)</span>
+            <strong class="treasury-value liq-value-expired">
+              {liquidationReport.counts.expired} {liquidationReport.counts.expired === 1 ? 'item' : 'items'}
+            </strong>
+            <span class="roster-meta">
+              {liquidationReport.totals.expiredUnits.toLocaleString()} units{liquidationReport.totals.expiredCopper > 0 ? ` · ${liquidationReport.totals.expiredFormatted}` : ''} · {liquidationReport.thresholdDays}d+ in bank
+            </span>
+          </div>
+          <div class="treasury-stat">
+            <span class="treasury-label">Expiring soon</span>
+            <strong class="treasury-value liq-value-soon">
+              {liquidationReport.counts.expiringSoon} {liquidationReport.counts.expiringSoon === 1 ? 'item' : 'items'}
+            </strong>
+            <span class="roster-meta">
+              {liquidationReport.totals.soonUnits.toLocaleString()} units{liquidationReport.totals.soonCopper > 0 ? ` · ${liquidationReport.totals.soonFormatted}` : ''} · within {liquidationReport.soonWindowLabel}
+            </span>
+          </div>
+          <div class="treasury-stat">
+            <span class="treasury-label">Liquidation policy</span>
+            <strong class="treasury-value">
+              {liquidationReport.thresholdDays} {liquidationReport.thresholdDays === 1 ? 'day' : 'days'}
+            </strong>
+            <span class="roster-meta">
+              {liquidationReport.counts.excluded} in-bank excluded ({liquidationReport.excludedCount} total)
+              {isGuildMaster && (
+                <> · <a class="profile-link" href="/guild-master#activity-highlights">Edit policy</a></>
+              )}
+            </span>
+          </div>
+        </div>
+
+        <div class="explorer-bar">
+          <div class="profession-pills" aria-label="Filter by liquidation status">
+            <a class={`pill${liqStatus === 'actionable' ? ' pill-active' : ''}`} href={liqStatusUrl('actionable')}>Expired &amp; soon ({liquidationReport.counts.actionable})</a>
+            <a class={`pill${liqStatus === 'expired' ? ' pill-active' : ''}`} href={liqStatusUrl('expired')}>Expired ({liquidationReport.counts.expired})</a>
+            <a class={`pill${liqStatus === 'soon' ? ' pill-active' : ''}`} href={liqStatusUrl('soon')}>Expiring soon ({liquidationReport.counts.expiringSoon})</a>
+            <a class={`pill${liqStatus === 'excluded' ? ' pill-active' : ''}`} href={liqStatusUrl('excluded')}>Excluded ({liquidationReport.counts.excluded})</a>
+            <a class={`pill${liqStatus === 'all' ? ' pill-active' : ''}`} href={liqStatusUrl('all')}>All stock ({liquidationReport.counts.total})</a>
+          </div>
+          {expiredCopyText && (
+            <div class="row-actions" style="justify-content: flex-start;">
+              <button type="button" class="btn-subtle" data-copy-text={expiredCopyText}>Copy expired list</button>
+            </div>
+          )}
+        </div>
+
+        <form method="get" action="/bank" class="filter-bar">
+          <input type="hidden" name="tab" value="liquidation" />
+          {liqStatus !== 'actionable' && <input type="hidden" name="lstatus" value={liqStatus} />}
+          <label>Find an item<input type="search" name="q" value={q} placeholder="Item name, type, or ID…" /></label>
+          <label>Expiring within
+            <select name="soon">
+              {soonWindowChoices.map(opt => (
+                <option value={String(opt.hours)} selected={soonWindowHours === opt.hours}>{opt.label}</option>
+              ))}
+            </select>
+          </label>
+          <label>Bank source
+            <select name="source">
+              <option value="">All bank sources</option>
+              {sourceNames.map(name => <option value={name} selected={source === name}>{sourceLabels.get(name) || name}</option>)}
+            </select>
+          </label>
+          {classNames.length > 0 && (
+            <label>Category
+              <select name="itemClass">
+                <option value="">All categories</option>
+                {classNames.map(cn => <option value={cn} selected={itemClass === cn}>{cn}</option>)}
+              </select>
+            </label>
+          )}
+          <a class="text-link" href="/bank?tab=liquidation">Clear</a>
+        </form>
+
+        {liqItems.length > 0 ? (
+          <div class="roster-list" data-sortable-table>
+            <div class="roster-table-header roster-table-liquidation">
+              <button type="button" class="sort-header" data-sort-col="0" data-sort-type="text">Item</button>
+              <button type="button" class="sort-header" data-sort-col="1" data-sort-type="num" data-sort-default="asc">Liquidation</button>
+              <button type="button" class="sort-header" data-sort-col="2" data-sort-type="num" data-sort-default="asc">In bank</button>
+              <button type="button" class="sort-header" data-sort-col="3" data-sort-type="text">Bank</button>
+              <button type="button" class="sort-header" data-sort-col="4" data-sort-type="num">Est. value</button>
+              <button type="button" class="sort-header" data-sort-col="5" data-sort-type="num">Stock</button>
+            </div>
+            {pageLiqItems.map(item => {
+              const typeLabel = [item.itemClass, item.itemSubclass && item.itemSubclass !== item.itemClass ? item.itemSubclass : null, item.inventoryType].filter(Boolean).join(' · ');
+              const inBankMs = item.inBankSince ? (Date.parse(item.inBankSince) || 0) : 0;
+              const ageLabel = item.inBankSince ? formatRelativeAge(item.inBankSince) : '—';
+              const liqSortKey = !item.liquidation.excluded && item.liquidation.remainingMs !== null ? String(item.liquidation.remainingMs) : '';
+              return (
+                <details
+                  class={`roster-row inventory-card liq-row-${item.liquidation.status}`}
+                  data-s-name={item.name}
+                  data-s0={item.name}
+                  data-s1={liqSortKey}
+                  data-s2={inBankMs > 0 ? String(inBankMs) : ''}
+                  data-s3={item.banks.map(b => b.sourceLabel).join(', ')}
+                  data-s4={item.stackValueCopper ? String(item.stackValueCopper) : ''}
+                  data-s5={item.count}
+                >
+                  <summary class="roster-summary roster-summary-table roster-table-liquidation">
+                    <div class="roster-identity">
+                      <button
+                        type="button"
+                        class="fav-heart"
+                        data-fav-toggle={item.itemKey}
+                        aria-pressed={item.favorite ? 'true' : 'false'}
+                        aria-label={item.favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`}
+                        title={item.favorite ? 'Remove favorite' : 'Add favorite'}
+                      >
+                        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                        </svg>
+                      </button>
+                      <strong class={`roster-name ${qualityClass(item.qualityName)}`}>{item.name}</strong>
+                      {item.liquidation.shortBadge && (
+                        <span class={`liq-pill liq-pill-${item.liquidation.status}`}>{item.liquidation.shortBadge}</span>
+                      )}
+                    </div>
+                    <span class={`roster-cell liq-status-${item.liquidation.status}`} data-mobile-label="Liquidation">{item.liquidation.statusLabel}</span>
+                    <span class={`roster-cell${!item.inBankSince ? ' roster-cell-muted' : ''}`} data-mobile-label="In bank" title={item.donatedBy ? `Donated by ${item.donatedBy}` : undefined}>
+                      {ageLabel}{item.donatedBy ? ` · ${item.donatedBy}` : ''}
+                    </span>
+                    <span class="roster-cell" data-mobile-label="Bank">{item.banks.map(b => `${b.sourceLabel} (${b.count})`).join(', ')}</span>
+                    <span class={`roster-cell${item.stackValueFormatted ? ' donation-value' : ' roster-cell-muted'}`} data-mobile-label="Est. value">{item.stackValueFormatted || '—'}</span>
+                    <strong class="roster-cell stock-count-inline" data-mobile-label="Stock">{item.count}</strong>
+                  </summary>
+                  <div class="roster-details">
+                    <div>
+                      <dl class="source-details">
+                        <div><dt>Item ID</dt><dd>{item.itemId}{(item.suffixId !== 0 || item.enchantId !== 0) ? ` · Suffix ${item.suffixId} · Enchant ${item.enchantId}` : ''}</dd></div>
+                        {item.qualityName && <div><dt>Quality</dt><dd class={qualityClass(item.qualityName)}>{item.qualityName}</dd></div>}
+                        {typeLabel && <div><dt>Type</dt><dd>{typeLabel}</dd></div>}
+                        {item.itemLevel && <div><dt>Item level</dt><dd>{item.itemLevel}{item.requiredLevel ? ` (Requires Lv ${item.requiredLevel})` : ''}</dd></div>}
+                        {item.donatedBy && (
+                          <div>
+                            <dt>Donated by</dt>
+                            <dd>
+                              {item.donatedByCharacterId
+                                ? <a class="profile-link" href={`/character/${encodeURIComponent(item.donatedByCharacterId)}`}>{item.donatedBy}</a>
+                                : item.donatedBy}<ProfileStatsBadge badge={(item.donatedByCharacterId && profileBadges[item.donatedByCharacterId]) || profileBadges[item.donatedBy?.toLowerCase()]} />
+                            </dd>
+                          </div>
+                        )}
+                        {item.donatedAt ? (
+                          <div><dt>Donated on</dt><dd><LocalTime value={item.donatedAt} fallback="Unknown" /></dd></div>
+                        ) : item.inBankSince && (
+                          <div><dt>In bank since</dt><dd><LocalTime value={item.inBankSince} fallback="Unknown" /></dd></div>
+                        )}
+                        <div><dt>Liquidation status</dt><dd class={`liq-status-${item.liquidation.status}`}>{item.liquidation.statusLabel}</dd></div>
+                        {!item.liquidation.excluded && item.liquidation.expiresAt && (
+                          <div><dt>{item.liquidation.status === 'expired' ? 'Expired on' : 'Expires on'}</dt><dd><LocalTime value={item.liquidation.expiresAt} fallback="Unknown" /></dd></div>
+                        )}
+                        {item.ahPriceFormatted && <div><dt>AH market value</dt><dd class="donation-value">{item.ahPriceFormatted} each</dd></div>}
+                        {item.vendorPriceFormatted && <div><dt>Vendor value</dt><dd class="donation-value">{item.vendorPriceFormatted} each</dd></div>}
+                        {item.stackValueFormatted && item.count > 1 && <div><dt>Total stack value</dt><dd class="donation-value">{item.stackValueFormatted}</dd></div>}
+                      </dl>
+                      {item.banks.map(b => (
+                        <dl class="source-details">
+                          <div><dt>{b.sourceLabel}</dt><dd>{b.count} · {b.realm}</dd></div>
+                          <div><dt>Access</dt><dd>{b.viewOnly ? 'View only' : 'Requests open'}</dd></div>
+                          <div><dt>Source scan</dt><dd><LocalTime value={b.observedAt} fallback="Unknown" /></dd></div>
+                          <div><dt>Website received</dt><dd><LocalTime value={b.receivedAt} fallback="Unknown" /></dd></div>
+                          <div><dt>Capture</dt><dd>{b.complete ? 'Complete' : 'Incomplete. Retained stock may remain.'}</dd></div>
+                        </dl>
+                      ))}
+                    </div>
+                    <div class="bank-item-action-col">
+                      {(() => {
+                        const requestableBanks = item.banks.filter(b => !b.viewOnly);
+                        const requestableCount = requestableBanks.reduce((sum, b) => sum + (Number(b.count) || 0), 0);
+                        const reservedCount = requests
+                          .filter(r => r.itemKey === item.itemKey && (r.status === 'pending' || r.status === 'approved'))
+                          .reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
+                        const availableStock = Math.max(0, requestableCount - reservedCount);
+                        if (requestableBanks.length > 0 && eligible.length && availableStock > 0) {
+                          return (
+                            <button
+                              type="button"
+                              class="arcane-btn"
+                              data-open-request-modal
+                              data-item-key={item.itemKey}
+                              data-item-name={item.name}
+                              data-item-quality={qualityClass(item.qualityName)}
+                              data-item-max={String(availableStock)}
+                              data-item-banks={requestableBanks.map(b => `${b.sourceLabel} (${b.count})`).join(', ')}
+                              data-item-price={item.ahPriceFormatted || item.vendorPriceFormatted || ''}
+                            >
+                              Request item
+                            </button>
+                          );
+                        }
+                        const msg = !eligible.length
+                          ? 'Requests require a verified guild character.'
+                          : requestableBanks.length === 0
+                            ? 'This stock is view only.'
+                            : 'All requestable stock is currently reserved.';
+                        return <p class="notice">{msg}</p>;
+                      })()}
+                      {isGuildMaster && item.itemId > 0 && (
+                        <ActionForm
+                          action="toggle-liquidation-exclusion"
+                          label={item.liquidation.excluded ? 'Track for liquidation' : 'Exclude from liquidation'}
+                          values={{ itemId: String(item.itemId), exclude: item.liquidation.excluded ? '0' : '1' }}
+                          class="inline-action"
+                          buttonClass="btn-subtle"
+                        />
+                      )}
+                    </div>
+                  </div>
+                </details>
+              );
+            })}
+          </div>
+        ) : (
+          <p class="notice">{liqEmptyMessage}</p>
+        )}
+        <Pagination page={liqPage} totalPages={liqTotalPages} totalItems={liqItems.length} pageSize={itemPageSize} pageUrl={(p: number) => bankUrl({ tab: 'liquidation', liqpage: p })} label="Liquidation items pagination" />
+      </GuildPanel>
+    ) : tab === 'requests' ? (
       <GuildPanel id="requests" title={permissions.approveBankRequests ? 'Guild requests' : 'Your requests'} icon="chest">
         <form method="get" action="/bank" class="filter-bar">
           <input type="hidden" name="tab" value="requests" />
@@ -598,6 +899,39 @@ const qualityClass = (name: string | null | undefined) => name ? `quality-${name
           </>
         ) : <p class="notice">No bank history imported yet.</p>}
       </GuildPanel>
+    )}
+    {(tab === 'stock' || tab === 'liquidation') && eligible.length > 0 && guild && (
+      <dialog id="bank-request-dialog" class="desktop-settings-dialog bank-request-dialog" aria-labelledby="bank-request-title">
+        <div class="card-heading">
+          <h2 id="bank-request-title">Request item</h2>
+          <button id="bank-request-close" type="button" class="arcane-btn arcane-btn-secondary">Cancel</button>
+        </div>
+        <div class="bank-request-summary">
+          <span id="bank-request-stock" class="badge"></span>
+          <span id="bank-request-banks" class="roster-meta"></span>
+          <span id="bank-request-price" class="donation-value" hidden></span>
+        </div>
+        <ActionForm action="request-item" label="Send request" class="stacked-form" values={{ guildId: guild.id }}>
+          <input id="bank-request-item-key" type="hidden" name="itemKey" value="" />
+          <label>Character
+            <select id="bank-request-character" name="characterId" required>
+              {eligible.map(character => <option value={character.id} selected={character.isMain}>{character.name}</option>)}
+            </select>
+          </label>
+          <div class="bank-request-qty-field">
+            <label for="bank-request-qty">Quantity</label>
+            <div class="qty-stepper">
+              <button id="bank-request-qty-dec" type="button" class="btn-subtle" aria-label="Decrease quantity">−</button>
+              <input id="bank-request-qty" name="quantity" type="number" min="1" max="1" step="1" value="1" required />
+              <button id="bank-request-qty-inc" type="button" class="btn-subtle" aria-label="Increase quantity">+</button>
+              <button id="bank-request-qty-max" type="button" class="btn-subtle">Max</button>
+            </div>
+          </div>
+          <label>Reason / note (optional)
+            <textarea id="bank-request-note" name="note" rows="3" maxlength="300" placeholder="e.g., To make guild bags"></textarea>
+          </label>
+        </ActionForm>
+      </dialog>
     )}
   </>}
 </Layout>
