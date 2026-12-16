@@ -185,6 +185,7 @@ local function makeFrameFake(frameType, name, parent, template)
         parent = parent,
         template = template,
         scripts = {},
+        attributes = {},
         points = {},
         textures = {},
         fontStrings = {},
@@ -241,6 +242,9 @@ local function makeFrameFake(frameType, name, parent, template)
     end
     function f:SetScript(event, fn) self.scripts[event] = fn end
     function f:HookScript(event, fn) self.scripts[event] = fn end
+    function f:SetAttribute(k, v) self.attributes[k] = v end
+    function f:GetAttribute(k) return self.attributes[k] end
+    function f:IsProtected() return type(self.template) == "string" and self.template:find("SecureActionButtonTemplate", 1, true) ~= nil end
     function f:RegisterEvent() end
     function f:Show() self.shown = true end
     function f:Hide() self.shown = false end
@@ -492,14 +496,16 @@ local okBad = H.PostAnnouncement("nonexistent", false)
 assert(okBad == false, "Unknown announcement key should return false")
 print("Scout Guild Chat Composer direction announcement checks passed.")
 
--- Scout Initiate -> Member promotion prompt & 1-click workflow checks
+-- Scout Initiate -> Member promotion prompt & SecureActionButton workflow checks
 local liveRoster = {
     { "Aldric-Realm", "Initiate", 4, 34, "Paladin", true },
     { "Aldricalt-Realm", "Initiate", 4, 14, "Mage", false },
     { "AlreadyMember-Realm", "Member", 3, 40, "Warrior", true },
 }
-local promotedCalls = {}
+local openedChatCmds = {}
+local combatLocked = false
 env.CanGuildPromote = function() return true end
+env.InCombatLockdown = function() return combatLocked end
 env.GuildControlGetNumRanks = function() return 5 end
 env.GuildControlGetRankName = function(i)
     local names = { "Guild Master", "Officer", "Veteran", "Member", "Initiate" }
@@ -511,8 +517,11 @@ env.GetGuildRosterInfo = function(i)
     if not row then return nil end
     return row[1], row[2], row[3], row[4], row[5], "Stormwind", "", "", row[6]
 end
-env.GuildPromote = function(fullName)
-    promotedCalls[#promotedCalls + 1] = fullName
+env.GuildPromote = function()
+    error("Scout must never call protected GuildPromote() directly from insecure Lua")
+end
+env.ChatFrame_OpenChat = function(text)
+    openedChatCmds[#openedChatCmds + 1] = text
 end
 env.HelpingHand_SyncedRecap = {
     promotions = {
@@ -547,23 +556,32 @@ assert(H.CheckPromotionPrompt() == true)
 assert(#chatPreviewMsgs == 1 and chatPreviewMsgs[1]:find("Aldric", 1, true) ~= nil)
 assert(H.CheckPromotionPrompt() == false, "Duplicate prompt for identical set must be suppressed")
 
--- Clicking status icon while window is hidden opens directly to Promotions tab with Promote next (2)
+-- Clicking status icon while window is hidden opens directly to Promotions tab with secure Promote next (2)
 if win:IsShown() then H.Toggle() end
 statusIcon.scripts.OnClick(statusIcon)
 assert(win:IsShown() == true)
-local promoBtns = findButtons(win)
-assert(promoBtns["Promote next (2)"], "Promotions tab should display Promote next (2)")
+local promoNext = scoutFrames.HelpingHandPromoteNextButton
+assert(promoNext, "Secure Promote next button should be created")
+assert(promoNext:IsProtected(), "Promote next must inherit SecureActionButtonTemplate")
+assert(promoNext.scripts.OnClick == nil, "SecureActionButton must not overwrite OnClick")
+assert(promoNext:GetAttribute("type1") == "macro")
+assert(promoNext:GetAttribute("macrotext1") == "/gpromote Aldric-Realm")
+assert(promoNext.text == "Promote next (2)")
 
--- Rapid clicking Promote next promotes Aldric then skips in-flight Aldric and promotes Aldricalt
-promotedCalls = {}
-promoBtns["Promote next (2)"].scripts.OnClick(promoBtns["Promote next (2)"])
-assert(#promotedCalls == 1 and promotedCalls[1] == "Aldric-Realm")
--- Double-promoting Aldric while in flight is blocked
-local okDup = H.PromoteCharacter("Aldric")
-assert(okDup == false, "Double-promoting an in-flight character must be blocked")
--- Next /hh promote moves straight to Aldricalt
-assert(H.Toggle("promote") == true)
-assert(#promotedCalls == 2 and promotedCalls[2] == "Aldricalt-Realm")
+-- PostClick marks Aldric in-flight and immediately arms Promote next for Aldricalt
+promoNext.scripts.PostClick(promoNext, "LeftButton")
+assert(H.MarkPromotionInFlight("Aldric") == false, "Double-promoting an in-flight character must be blocked")
+assert(promoNext:GetAttribute("macrotext1") == "/gpromote Aldricalt-Realm", "Promote next should advance to Aldricalt")
+assert(promoNext.text == "Promote next (1)")
+
+-- Right-click / /hh promote chat opens /gpromote in chat box without calling GuildPromote()
+openedChatCmds = {}
+assert(H.Toggle("promote chat") == true)
+assert(#openedChatCmds == 1 and openedChatCmds[1] == "/gpromote Aldricalt-Realm")
+
+-- Completing Aldricalt clears attributes on Promote next
+promoNext.scripts.PostClick(promoNext, "LeftButton")
+assert(promoNext:GetAttribute("macrotext1") == nil)
 
 -- Simulate GUILD_ROSTER_UPDATE confirming both promotions reached Member (rankIndex 3)
 liveRoster[1][2] = "Member"; liveRoster[1][3] = 3
@@ -571,12 +589,18 @@ liveRoster[2][2] = "Member"; liveRoster[2][3] = 3
 assert(#H.PendingPromotions() == 0, "Promoted members should disappear once live roster updates")
 assert(H.BankSyncStatus().label == "Synced", "Status icon should return to Synced once queue clears")
 
--- Without CanGuildPromote permission, pending list is always empty
+-- Combat lockdown must skip secure UI refresh safely
 liveRoster[1][2] = "Initiate"; liveRoster[1][3] = 4
+H.ResetPromotionState()
+combatLocked = true
+H.RefreshPromotionsUI()
+combatLocked = false
+
+-- Without CanGuildPromote permission, pending list is always empty
 env.CanGuildPromote = function() return false end
 assert(#H.PendingPromotions() == 0)
-assert(H.PromoteNext() == false)
-print("Scout promotion prompt and 1-click workflow checks passed.")
+assert(H.NextPendingPromotion() == nil)
+print("Scout promotion prompt and secure button workflow checks passed.")
 
 -- Kit minimap button checks
 local kitEnv = setmetatable({}, { __index = _G })

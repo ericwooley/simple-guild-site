@@ -1,4 +1,4 @@
-HelpingHand = { version = "0.1.19" }
+HelpingHand = { version = "0.1.20" }
 local H = HelpingHand
 
 function H.Plain(value)
@@ -167,13 +167,26 @@ function H.PendingPromotions()
     return out
 end
 
-function H.PromoteCharacter(name)
-    if not H.CanPromote() then
-        return false, "You do not have permission to promote guild members."
+function H.NextPendingPromotion()
+    if not H.CanPromote() then return nil end
+    local pending = H.PendingPromotions()
+    for _, item in ipairs(pending) do
+        if not item.inFlight then
+            return item
+        end
     end
-    if type(GuildPromote) ~= "function" then
-        return false, "GuildPromote is unavailable."
+    return nil
+end
+
+function H.BuildPromoteMacro(item)
+    if type(item) ~= "table" or type(item.liveFullName) ~= "string" or item.liveFullName == "" then
+        return nil
     end
+    return "/gpromote " .. item.liveFullName
+end
+
+-- Called from SecureActionButtonTemplate PostClick after Blizzard's secure /gpromote macro runs.
+function H.MarkPromotionInFlight(name)
     local targetNorm = normCharName(name)
     if targetNorm == "" then
         return false, "Specify a character to promote."
@@ -198,11 +211,6 @@ function H.PromoteCharacter(name)
 
     local nowTs = H.Call(GetServerTime) or H.Call(time) or 0
     inFlightPromotes[targetNorm] = { fromRankIndex = match.liveRankIndex, at = nowTs }
-    local ok, err = pcall(GuildPromote, match.liveFullName)
-    if not ok then
-        inFlightPromotes[targetNorm] = nil
-        return false, "Failed to promote " .. match.name .. ": " .. tostring(err)
-    end
     if C_GuildInfo and type(C_GuildInfo.GuildRoster) == "function" then
         pcall(C_GuildInfo.GuildRoster)
     elseif type(GuildRoster) == "function" then
@@ -210,23 +218,31 @@ function H.PromoteCharacter(name)
     end
     if H.UpdateStatusIcon then pcall(H.UpdateStatusIcon) end
     if H.RefreshPromotionsUI then pcall(H.RefreshPromotionsUI) end
-    return true, "Promoted " .. match.name .. " toward " .. match.targetRank .. ".", match
+    return true, "Promoting " .. match.name .. " toward " .. match.targetRank .. ".", match
 end
 
-function H.PromoteNext()
-    if not H.CanPromote() then
-        return false, "You do not have permission to promote guild members."
-    end
-    local pending = H.PendingPromotions()
-    for _, item in ipairs(pending) do
-        if not item.inFlight then
-            return H.PromoteCharacter(item.name)
+function H.OpenPromoteChat(name)
+    local target = nil
+    if type(name) == "string" and name ~= "" then
+        local want = normCharName(name)
+        for _, item in ipairs(H.PendingPromotions()) do
+            if normCharName(item.name) == want then
+                target = item
+                break
+            end
         end
+    else
+        target = H.NextPendingPromotion()
     end
-    if #pending > 0 then
-        return false, "Waiting for guild roster to confirm in-flight promotions."
+    if not target then
+        return false, "No initiates are waiting for promotion."
     end
-    return false, "No initiates are waiting for promotion."
+    local cmd = H.BuildPromoteMacro(target)
+    if cmd and type(ChatFrame_OpenChat) == "function" then
+        ChatFrame_OpenChat(cmd)
+        return true, "Press Enter to run: " .. cmd, target
+    end
+    return true, "Run in chat: " .. tostring(cmd or ""), target
 end
 
 function H.CheckPromotionPrompt()
@@ -682,7 +698,8 @@ if events then
         "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
         "PLAYERBANKSLOTS_CHANGED", "MAIL_SHOW", "MAIL_INBOX_UPDATE",
         "TRADE_SHOW", "TRADE_TARGET_ITEM_CHANGED", "TRADE_MONEY_CHANGED",
-        "TRADE_ACCEPT_UPDATE", "TRADE_CLOSED", "UI_INFO_MESSAGE", "PLAYER_MONEY", "PLAYER_LOGOUT"
+        "TRADE_ACCEPT_UPDATE", "TRADE_CLOSED", "UI_INFO_MESSAGE", "PLAYER_MONEY", "PLAYER_LOGOUT",
+        "PLAYER_REGEN_ENABLED"
     }) do
         pcall(events.RegisterEvent, events, ev)
     end
@@ -725,6 +742,8 @@ if events then
             commitTrade()
         elseif event == "TRADE_CLOSED" then
             activeTrade = nil
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            if H.RefreshPromotionsUI then pcall(H.RefreshPromotionsUI) end
         elseif event == "PLAYER_LOGOUT" then
             H.ScanOwnBags()
             pcall(H.Capture, H.IsOwner() or isCurrentCharBank())
