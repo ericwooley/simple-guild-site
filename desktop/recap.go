@@ -37,12 +37,25 @@ type recapComposer struct {
 	Defaults           recapComposerDefaults `json:"defaults"`
 }
 
+type recapPromotion struct {
+	Name             string `json:"name"`
+	Level            int    `json:"level"`
+	CurrentRank      string `json:"currentRank"`
+	CurrentRankIndex int    `json:"currentRankIndex"`
+	TargetRank       string `json:"targetRank"`
+	TargetRankIndex  int    `json:"targetRankIndex"`
+	MainName         string `json:"mainName"`
+	MainLevel        int    `json:"mainLevel"`
+	IsAlt            bool   `json:"isAlt"`
+}
+
 type recapResponse struct {
-	OK        bool                `json:"ok"`
-	UpdatedAt int64               `json:"updatedAt"`
-	GuildName string              `json:"guildName"`
-	Recaps    map[string][]string `json:"recaps"`
-	Composer  *recapComposer      `json:"composer,omitempty"`
+	OK         bool                `json:"ok"`
+	UpdatedAt  int64               `json:"updatedAt"`
+	GuildName  string              `json:"guildName"`
+	Recaps     map[string][]string `json:"recaps"`
+	Composer   *recapComposer      `json:"composer,omitempty"`
+	Promotions []recapPromotion    `json:"promotions,omitempty"`
 }
 
 // addonSyncDataPath derives <WoWFlavorRoot>/Interface/AddOns/HelpingHand/SyncData.lua
@@ -169,6 +182,26 @@ func formatRecapLua(recap recapResponse) string {
 		b.WriteString("    },\n")
 		b.WriteString("  },\n")
 	}
+	b.WriteString("  promotions = {\n")
+	for _, p := range recap.Promotions {
+		name := strings.TrimSpace(p.Name)
+		if name == "" {
+			continue
+		}
+		b.WriteString(fmt.Sprintf(
+			"    { name = %s, level = %d, currentRank = %s, currentRankIndex = %d, targetRank = %s, targetRankIndex = %d, mainName = %s, mainLevel = %d, isAlt = %t },\n",
+			luaQuote(name),
+			p.Level,
+			luaQuote(strings.TrimSpace(p.CurrentRank)),
+			p.CurrentRankIndex,
+			luaQuote(strings.TrimSpace(p.TargetRank)),
+			p.TargetRankIndex,
+			luaQuote(strings.TrimSpace(p.MainName)),
+			p.MainLevel,
+			p.IsAlt,
+		))
+	}
+	b.WriteString("  },\n")
 	b.WriteString("}\n")
 	return b.String()
 }

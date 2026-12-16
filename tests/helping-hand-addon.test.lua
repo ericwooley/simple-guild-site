@@ -463,6 +463,92 @@ local okBad = H.PostAnnouncement("nonexistent", false)
 assert(okBad == false, "Unknown announcement key should return false")
 print("Scout Guild Chat Composer direction announcement checks passed.")
 
+-- Scout Initiate -> Member promotion prompt & 1-click workflow checks
+local liveRoster = {
+    { "Aldric-Realm", "Initiate", 4, 34, "Paladin", true },
+    { "Aldricalt-Realm", "Initiate", 4, 14, "Mage", false },
+    { "AlreadyMember-Realm", "Member", 3, 40, "Warrior", true },
+}
+local promotedCalls = {}
+env.CanGuildPromote = function() return true end
+env.GuildControlGetNumRanks = function() return 5 end
+env.GuildControlGetRankName = function(i)
+    local names = { "Guild Master", "Officer", "Veteran", "Member", "Initiate" }
+    return names[i]
+end
+env.GetNumGuildMembers = function() return #liveRoster end
+env.GetGuildRosterInfo = function(i)
+    local row = liveRoster[i]
+    if not row then return nil end
+    return row[1], row[2], row[3], row[4], row[5], "Stormwind", "", "", row[6]
+end
+env.GuildPromote = function(fullName)
+    promotedCalls[#promotedCalls + 1] = fullName
+end
+env.HelpingHand_SyncedRecap = {
+    promotions = {
+        { name = "Aldric", level = 34, currentRank = "Initiate", currentRankIndex = 4, targetRank = "Member", targetRankIndex = 3, mainName = "Aldric", mainLevel = 34, isAlt = false },
+        { name = "Aldricalt", level = 14, currentRank = "Initiate", currentRankIndex = 4, targetRank = "Member", targetRankIndex = 3, mainName = "Aldric", mainLevel = 34, isAlt = true },
+        { name = "AlreadyMember", level = 40, currentRank = "Initiate", currentRankIndex = 4, targetRank = "Member", targetRankIndex = 3, mainName = "AlreadyMember", mainLevel = 40, isAlt = false },
+    },
+}
+H.ResetPromotionState()
+
+-- Live roster check filters out AlreadyMember automatically
+local pendingPromos = H.PendingPromotions()
+assert(#pendingPromos == 2, "Expected 2 pending initiates, got " .. tostring(#pendingPromos))
+assert(pendingPromos[1].name == "Aldric" and pendingPromos[1].liveFullName == "Aldric-Realm")
+assert(pendingPromos[2].name == "Aldricalt" and pendingPromos[2].isAlt == true)
+
+-- Floating status icon shows Promote (2) when bank is up to date
+H.needsReload = false
+H.bankDirty = false
+env.HelpingHandDB.nativeBanks = {
+    Guild = { ["Bank Surname"] = { bankScannedAt = 1700000000, mailScannedAt = 1700000000 } }
+}
+local syncStatus = H.BankSyncStatus()
+assert(syncStatus.label == "Promote (2)", "Expected Promote (2) status label, got " .. tostring(syncStatus.label))
+assert(syncStatus.hasPromotions == true and syncStatus.promotionCount == 2)
+H.UpdateStatusIcon()
+assert(statusIcon.fontStrings[2].text == "Promote (2)")
+
+-- Chat prompt fires once per unique pending set
+chatPreviewMsgs = {}
+assert(H.CheckPromotionPrompt() == true)
+assert(#chatPreviewMsgs == 1 and chatPreviewMsgs[1]:find("Aldric", 1, true) ~= nil)
+assert(H.CheckPromotionPrompt() == false, "Duplicate prompt for identical set must be suppressed")
+
+-- Clicking status icon while window is hidden opens directly to Promotions tab with Promote next (2)
+if win:IsShown() then H.Toggle() end
+statusIcon.scripts.OnClick(statusIcon)
+assert(win:IsShown() == true)
+local promoBtns = findButtons(win)
+assert(promoBtns["Promote next (2)"], "Promotions tab should display Promote next (2)")
+
+-- Rapid clicking Promote next promotes Aldric then skips in-flight Aldric and promotes Aldricalt
+promotedCalls = {}
+promoBtns["Promote next (2)"].scripts.OnClick(promoBtns["Promote next (2)"])
+assert(#promotedCalls == 1 and promotedCalls[1] == "Aldric-Realm")
+-- Double-promoting Aldric while in flight is blocked
+local okDup = H.PromoteCharacter("Aldric")
+assert(okDup == false, "Double-promoting an in-flight character must be blocked")
+-- Next /hh promote moves straight to Aldricalt
+assert(H.Toggle("promote") == true)
+assert(#promotedCalls == 2 and promotedCalls[2] == "Aldricalt-Realm")
+
+-- Simulate GUILD_ROSTER_UPDATE confirming both promotions reached Member (rankIndex 3)
+liveRoster[1][2] = "Member"; liveRoster[1][3] = 3
+liveRoster[2][2] = "Member"; liveRoster[2][3] = 3
+assert(#H.PendingPromotions() == 0, "Promoted members should disappear once live roster updates")
+assert(H.BankSyncStatus().label == "Synced", "Status icon should return to Synced once queue clears")
+
+-- Without CanGuildPromote permission, pending list is always empty
+liveRoster[1][2] = "Initiate"; liveRoster[1][3] = 4
+env.CanGuildPromote = function() return false end
+assert(#H.PendingPromotions() == 0)
+assert(H.PromoteNext() == false)
+print("Scout promotion prompt and 1-click workflow checks passed.")
+
 -- Kit minimap button checks
 local kitEnv = setmetatable({}, { __index = _G })
 local kitFrames = {}

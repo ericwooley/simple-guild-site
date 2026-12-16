@@ -40,3 +40,44 @@ func TestFormatRecapLua(t *testing.T) {
 		t.Fatalf("expected leaderboard entry: %s", lua)
 	}
 }
+
+func TestFormatRecapLuaPromotions(t *testing.T) {
+	lua := formatRecapLua(recapResponse{
+		OK:        true,
+		UpdatedAt: 1795919084,
+		Recaps:    map[string][]string{},
+		Promotions: []recapPromotion{
+			{
+				Name:             "Aldric",
+				Level:            32,
+				CurrentRank:      "Initiate",
+				CurrentRankIndex: 4,
+				TargetRank:       "Member",
+				TargetRankIndex:  3,
+				MainName:         "Aldric",
+				MainLevel:        32,
+				IsAlt:            false,
+			},
+			{
+				Name:             "Aldricalt",
+				Level:            14,
+				CurrentRank:      "Initiate",
+				CurrentRankIndex: 4,
+				TargetRank:       "Member",
+				TargetRankIndex:  3,
+				MainName:         "Aldric",
+				MainLevel:        32,
+				IsAlt:            true,
+			},
+		},
+	})
+	if !strings.Contains(lua, "promotions = {") {
+		t.Fatalf("expected promotions table in Lua output: %s", lua)
+	}
+	if !strings.Contains(lua, `name = "Aldric", level = 32, currentRank = "Initiate", currentRankIndex = 4, targetRank = "Member", targetRankIndex = 3, mainName = "Aldric", mainLevel = 32, isAlt = false`) {
+		t.Fatalf("missing main promotion entry: %s", lua)
+	}
+	if !strings.Contains(lua, `name = "Aldricalt", level = 14, currentRank = "Initiate", currentRankIndex = 4, targetRank = "Member", targetRankIndex = 3, mainName = "Aldric", mainLevel = 32, isAlt = true`) {
+		t.Fatalf("missing alt promotion entry: %s", lua)
+	}
+}

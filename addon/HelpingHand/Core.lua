@@ -1,4 +1,4 @@
-HelpingHand = { version = "0.1.16" }
+HelpingHand = { version = "0.1.17" }
 local H = HelpingHand
 
 function H.Plain(value)
@@ -48,6 +48,216 @@ end
 local activeTrade = nil
 local bankFrameOpen = false
 local mailHooksInstalled = false
+local inFlightPromotes = {}
+local lastPromptSignature = ""
+
+local function shortCharName(name)
+    if type(name) ~= "string" then return "" end
+    return (name:match("^(.-)%-.+$") or name):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function normCharName(name)
+    return shortCharName(name):lower()
+end
+
+local function liveRankIndexByName(rankName)
+    if type(rankName) ~= "string" or rankName == "" then return nil end
+    local num = H.Call(GuildControlGetNumRanks)
+    if type(num) ~= "number" or num < 1 then return nil end
+    local want = rankName:lower():gsub("^%s+", ""):gsub("%s+$", "")
+    for i = 1, math.min(num, 20) do
+        local label = H.Call(GuildControlGetRankName, i)
+        if type(label) == "string" and label:lower():gsub("^%s+", ""):gsub("%s+$", "") == want then
+            return i - 1
+        end
+    end
+    return nil
+end
+
+local function liveGuildRosterMap()
+    local byNorm = {}
+    local count = H.Call(GetNumGuildMembers) or 0
+    if type(count) ~= "number" or count <= 0 then
+        return byNorm, 0
+    end
+    local found = 0
+    for i = 1, math.min(count, 2000) do
+        local name, rankName, rankIndex, level, className, _, _, _, isOnline = H.Call(GetGuildRosterInfo, i)
+        if type(name) == "string" and name ~= "" and type(rankIndex) == "number" then
+            local norm = normCharName(name)
+            if norm ~= "" and not byNorm[norm] then
+                byNorm[norm] = {
+                    fullName = name,
+                    shortName = shortCharName(name),
+                    rankName = type(rankName) == "string" and rankName or ("Rank " .. tostring(rankIndex)),
+                    rankIndex = rankIndex,
+                    level = type(level) == "number" and level or 0,
+                    className = type(className) == "string" and className or nil,
+                    online = isOnline and true or false,
+                }
+                found = found + 1
+            end
+        end
+    end
+    return byNorm, found
+end
+
+function H.CanPromote()
+    return H.Call(CanGuildPromote) == true
+end
+
+function H.ResetPromotionState()
+    inFlightPromotes = {}
+    lastPromptSignature = ""
+end
+
+function H.PendingPromotions()
+    if not H.CanPromote() then return {} end
+    local data = type(HelpingHand_SyncedRecap) == "table" and HelpingHand_SyncedRecap or nil
+    local raw = data and type(data.promotions) == "table" and data.promotions or nil
+    if not raw or #raw == 0 then return {} end
+
+    local rosterMap, rosterCount = liveGuildRosterMap()
+    if rosterCount == 0 then return {} end
+
+    local nowTs = H.Call(GetServerTime) or H.Call(time) or 0
+    local out = {}
+    local seen = {}
+
+    for _, p in ipairs(raw) do
+        if type(p) == "table" and type(p.name) == "string" and p.name ~= "" then
+            local norm = normCharName(p.name)
+            local live = rosterMap[norm]
+            if live and not seen[norm] then
+                local targetIdx = liveRankIndexByName(p.targetRank)
+                if targetIdx == nil then
+                    targetIdx = tonumber(p.targetRankIndex)
+                end
+                if type(targetIdx) == "number" and targetIdx >= 1 then
+                    local inflight = inFlightPromotes[norm]
+                    if inflight then
+                        if live.rankIndex < inflight.fromRankIndex or (nowTs > 0 and inflight.at > 0 and (nowTs - inflight.at) >= 5) then
+                            inFlightPromotes[norm] = nil
+                            inflight = nil
+                        end
+                    end
+                    if live.rankIndex > targetIdx then
+                        seen[norm] = true
+                        out[#out + 1] = {
+                            name = live.shortName ~= "" and live.shortName or p.name,
+                            liveFullName = live.fullName,
+                            level = math.max(tonumber(p.level) or 0, live.level or 0),
+                            currentRank = live.rankName,
+                            liveRankIndex = live.rankIndex,
+                            targetRank = (type(p.targetRank) == "string" and p.targetRank ~= "") and p.targetRank or "Member",
+                            targetRankIndex = targetIdx,
+                            mainName = (type(p.mainName) == "string" and p.mainName ~= "") and p.mainName or p.name,
+                            mainLevel = tonumber(p.mainLevel) or live.level or 0,
+                            isAlt = p.isAlt == true,
+                            online = live.online,
+                            inFlight = inflight ~= nil,
+                        }
+                    else
+                        inFlightPromotes[norm] = nil
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
+function H.PromoteCharacter(name)
+    if not H.CanPromote() then
+        return false, "You do not have permission to promote guild members."
+    end
+    if type(GuildPromote) ~= "function" then
+        return false, "GuildPromote is unavailable."
+    end
+    local targetNorm = normCharName(name)
+    if targetNorm == "" then
+        return false, "Specify a character to promote."
+    end
+    local pending = H.PendingPromotions()
+    local match = nil
+    for _, item in ipairs(pending) do
+        if normCharName(item.name) == targetNorm then
+            match = item
+            break
+        end
+    end
+    if not match then
+        return false, shortCharName(name) .. " is already promoted or not eligible."
+    end
+    if match.inFlight then
+        return false, "Promotion already in progress for " .. match.name .. "."
+    end
+    if match.targetRankIndex < 1 or match.liveRankIndex <= match.targetRankIndex then
+        return false, match.name .. " is already at or above " .. match.targetRank .. "."
+    end
+
+    local nowTs = H.Call(GetServerTime) or H.Call(time) or 0
+    inFlightPromotes[targetNorm] = { fromRankIndex = match.liveRankIndex, at = nowTs }
+    local ok, err = pcall(GuildPromote, match.liveFullName)
+    if not ok then
+        inFlightPromotes[targetNorm] = nil
+        return false, "Failed to promote " .. match.name .. ": " .. tostring(err)
+    end
+    if C_GuildInfo and type(C_GuildInfo.GuildRoster) == "function" then
+        pcall(C_GuildInfo.GuildRoster)
+    elseif type(GuildRoster) == "function" then
+        pcall(GuildRoster)
+    end
+    if H.UpdateStatusIcon then pcall(H.UpdateStatusIcon) end
+    if H.RefreshPromotionsUI then pcall(H.RefreshPromotionsUI) end
+    return true, "Promoted " .. match.name .. " toward " .. match.targetRank .. ".", match
+end
+
+function H.PromoteNext()
+    if not H.CanPromote() then
+        return false, "You do not have permission to promote guild members."
+    end
+    local pending = H.PendingPromotions()
+    for _, item in ipairs(pending) do
+        if not item.inFlight then
+            return H.PromoteCharacter(item.name)
+        end
+    end
+    if #pending > 0 then
+        return false, "Waiting for guild roster to confirm in-flight promotions."
+    end
+    return false, "No initiates are waiting for promotion."
+end
+
+function H.CheckPromotionPrompt()
+    local pending = H.PendingPromotions()
+    if #pending == 0 then
+        lastPromptSignature = ""
+        return false
+    end
+    local names = {}
+    for _, item in ipairs(pending) do
+        names[#names + 1] = item.name
+    end
+    table.sort(names)
+    local sig = table.concat(names, ",")
+    if sig == lastPromptSignature then
+        return false
+    end
+    lastPromptSignature = sig
+    if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+        local preview = {}
+        for i = 1, math.min(#names, 4) do preview[#preview + 1] = names[i] end
+        local extra = #names > 4 and (" +" .. (#names - 4) .. " more") or ""
+        local noun = #names == 1 and "initiate is" or "initiates are"
+        DEFAULT_CHAT_FRAME:AddMessage(
+            "|cffd4af55[Helping Hand]|r " .. #names .. " " .. noun .. " ready to promote to Member ("
+            .. table.concat(preview, ", ") .. extra
+            .. "). Click the HH icon or type /hh promote."
+        )
+    end
+    return true
+end
 
 local function parseLinkIds(link)
     if type(link) ~= "string" then return nil, 0, 0 end
@@ -211,6 +421,25 @@ function H.BankSyncStatus()
         }
     end
 
+    local promos = H.PendingPromotions()
+    local promoCount = #promos
+    local function attachPromotionLines(dst)
+        if promoCount == 0 then return dst end
+        local combined = {}
+        for i = 1, math.min(promoCount, 5) do
+            local p = promos[i]
+            local detail = p.isAlt and (" (alt of " .. p.mainName .. " Lv" .. tostring(p.mainLevel) .. ")") or (" (Lv" .. tostring(p.level) .. ")")
+            combined[#combined + 1] = "Promote: " .. p.name .. detail .. " -> " .. p.targetRank
+        end
+        if promoCount > 5 then
+            combined[#combined + 1] = "…and " .. tostring(promoCount - 5) .. " more ready to promote."
+        end
+        for _, line in ipairs(dst) do
+            combined[#combined + 1] = line
+        end
+        return combined
+    end
+
     if onBank then
         local id = H.Identity and H.Identity()
         local rec = id and id.name and nativeGuild and nativeGuild[id.name] or nil
@@ -227,7 +456,9 @@ function H.BankSyncStatus()
                 badge = "!",
                 label = label,
                 summary = "Open " .. table.concat(missing, " & ") .. " on this bank character.",
-                lines = lines
+                lines = attachPromotionLines(lines),
+                hasPromotions = promoCount > 0,
+                promotionCount = promoCount,
             }
         end
         if H.bankDirty then
@@ -236,10 +467,35 @@ function H.BankSyncStatus()
                 badge = "RL",
                 label = "/reload",
                 summary = "Bank scanned — /reload or log out to sync.",
-                lines = lines
+                lines = attachPromotionLines(lines),
+                hasPromotions = promoCount > 0,
+                promotionCount = promoCount,
+            }
+        end
+        if promoCount > 0 then
+            return {
+                state = "action",
+                badge = "P",
+                label = "Promote (" .. promoCount .. ")",
+                summary = promoCount .. (promoCount == 1 and " initiate ready to promote to Member." or " initiates ready to promote to Member."),
+                lines = attachPromotionLines(lines),
+                hasPromotions = true,
+                promotionCount = promoCount,
             }
         end
         return { state = "ok", badge = "OK", label = "Synced", summary = "Bank character is up to date.", lines = lines }
+    end
+
+    if promoCount > 0 then
+        return {
+            state = "action",
+            badge = "P",
+            label = "Promote (" .. promoCount .. ")",
+            summary = promoCount .. (promoCount == 1 and " initiate ready to promote to Member." or " initiates ready to promote to Member."),
+            lines = attachPromotionLines(lines),
+            hasPromotions = true,
+            promotionCount = promoCount,
+        }
     end
 
     if bankCount == 0 then
@@ -439,6 +695,8 @@ if events then
             ensureNativeBankRecord()
             if H.InitStatusIcon then pcall(H.InitStatusIcon) end
             notifyStatusUI()
+            if H.RefreshPromotionsUI then pcall(H.RefreshPromotionsUI) end
+            if H.CheckPromotionPrompt then pcall(H.CheckPromotionPrompt) end
         elseif event == "PLAYER_MONEY" then
             ensureNativeBankRecord()
         elseif event == "BAG_UPDATE_DELAYED" then

@@ -1,12 +1,14 @@
 local H = HelpingHand
 local window, content, status, statusIcon, iconLabel, iconBadge, iconAccent, iconFrame, iconArt, iconDot
 local previewBox, scrollFrame, scrollChild, previewText
+local promoScrollFrame, promoScrollChild
 local tabButtons = {}
 local activeTab = "Guild"
 local selectedRecapKey = "7"
 
 local TABS = {
     { id = "Guild", label = "Guild" },
+    { id = "Promotions", label = "Promotions" },
     { id = "Characters", label = "Characters" },
 }
 
@@ -454,7 +456,98 @@ local function renderTab(name)
     end
     clearContent()
 
-    if name == "Characters" then
+    if name == "Promotions" then
+        local promos = H.PendingPromotions and H.PendingPromotions() or {}
+        local canPromote = H.CanPromote and H.CanPromote() or false
+        local readyCount = 0
+        for _, p in ipairs(promos) do
+            if not p.inFlight then readyCount = readyCount + 1 end
+        end
+
+        local headingText = #promos > 0
+            and (tostring(#promos) .. (#promos == 1 and " initiate ready for Member" or " initiates ready for Member"))
+            or "No initiates waiting for promotion"
+        makeLabel(content, headingText, 4, -4, 290, "GameFontNormal")
+        local subText = not canPromote
+            and "Your current character cannot promote guild members."
+            or (#promos > 0
+                and "Signed into Hub with a Lv 30+ main. Click Promote next or any row."
+                or "Members appear here after signing into Hub with a Lv 30+ main and syncing Bridge.")
+        local subLbl = makeLabel(content, subText, 4, -24, 290, "GameFontHighlightSmall")
+        subLbl:SetTextColor(0.75, 0.72, 0.64)
+
+        local nextBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        nextBtn:SetSize(136, 24)
+        nextBtn:SetPoint("TOPRIGHT", content, "TOPRIGHT", -2, -4)
+        nextBtn:SetText(readyCount > 0 and ("Promote next (" .. readyCount .. ")") or "Promote next")
+        if readyCount > 0 and canPromote then
+            nextBtn:Enable()
+        else
+            nextBtn:Disable()
+        end
+        nextBtn:SetScript("OnClick", function()
+            local _, msg = H.PromoteNext()
+            if msg then
+                printLocal(msg)
+                if status then status:SetText(msg) end
+            end
+        end)
+
+        makeDivider(content, -56)
+
+        if not promoScrollFrame then
+            promoScrollFrame = CreateFrame("ScrollFrame", "HelpingHandPromotionsScroll", content, "UIPanelScrollFrameTemplate")
+            promoScrollFrame:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -64)
+            promoScrollFrame:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -24, 6)
+
+            promoScrollChild = CreateFrame("Frame", nil, promoScrollFrame)
+            promoScrollChild:SetSize(420, 350)
+            promoScrollFrame:SetScrollChild(promoScrollChild)
+        end
+        promoScrollFrame:Show()
+        for _, child in ipairs({ promoScrollChild:GetChildren() }) do child:Hide() end
+        for _, region in ipairs({ promoScrollChild:GetRegions() }) do region:Hide() end
+
+        if #promos > 0 then
+            for i, p in ipairs(promos) do
+                local who = p.name .. (p.level and p.level > 0 and (" (Lv" .. tostring(p.level) .. ")") or "")
+                local context = p.isAlt
+                    and (" - alt of " .. p.mainName .. " Lv" .. tostring(p.mainLevel))
+                    or " - main"
+                local rightLabel = p.inFlight and "Promoting..." or ("Promote -> " .. p.targetRank)
+                local rightColor = p.inFlight and { 0.65, 0.62, 0.56 } or { 0.42, 0.88, 0.48 }
+                makeActionRow(
+                    promoScrollChild,
+                    -(i - 1) * 28,
+                    i,
+                    who .. context,
+                    rightLabel,
+                    rightColor,
+                    function()
+                        local _, msg = H.PromoteCharacter(p.name)
+                        if msg then
+                            printLocal(msg)
+                            if status then status:SetText(msg) end
+                        end
+                    end,
+                    nil,
+                    function(tip)
+                        tip:AddLine(p.name, 1, 0.88, 0.55)
+                        tip:AddLine(p.currentRank .. " -> " .. p.targetRank, 0.42, 0.88, 0.48)
+                        tip:AddLine("Qualifying main: " .. p.mainName .. " (Lv " .. tostring(p.mainLevel) .. ")", 0.9, 0.9, 0.9)
+                        tip:AddLine("Click to promote immediately.", 0.75, 0.72, 0.64)
+                    end
+                )
+            end
+            promoScrollChild:SetHeight(math.max(350, #promos * 28 + 8))
+        else
+            local emptyMsg = makeLabel(promoScrollChild, "No pending promotions.", 8, -8, 400, "GameFontDisable")
+            emptyMsg:SetJustifyH("LEFT")
+            promoScrollChild:SetHeight(350)
+        end
+
+        status:SetText("Slash: /hh promote (promotes next) · /hh promotions (opens this tab)")
+    elseif name == "Characters" then
         local identity = H.Identity()
         makeLabel(content, "Character: " .. (identity and identity.name or "Unavailable"), 4, -4, 300, "GameFontNormal")
         makeLabel(content, "Realm: " .. (identity and identity.realm or "Unavailable"), 4, -24, 300, "GameFontHighlightSmall")
@@ -920,6 +1013,10 @@ function H.InitStatusIcon()
     end)
     statusIcon:SetScript("OnClick", function()
         if dragging then return end
+        local pending = H.PendingPromotions and H.PendingPromotions() or {}
+        if (not window or not window:IsShown()) and #pending > 0 then
+            activeTab = "Promotions"
+        end
         H.Toggle()
     end)
     statusIcon:SetScript("OnEnter", function(self)
@@ -1017,6 +1114,12 @@ local function buildWindow()
     renderTab("Guild")
 end
 
+function H.RefreshPromotionsUI()
+    if window and window:IsShown() and activeTab == "Promotions" then
+        renderTab("Promotions")
+    end
+end
+
 function H.Toggle(msg)
     H.Initialize()
     local cmd, arg
@@ -1024,6 +1127,26 @@ function H.Toggle(msg)
         cmd, arg = msg:match("^%s*(%S+)%s*(.*)$")
     end
     if cmd then cmd = cmd:lower() end
+    if cmd == "promote" then
+        local trimmed = type(arg) == "string" and arg:gsub("^%s+", ""):gsub("%s+$", "") or ""
+        local ok, resultMsg
+        if trimmed == "" or trimmed:lower() == "next" then
+            ok, resultMsg = H.PromoteNext()
+        else
+            ok, resultMsg = H.PromoteCharacter(trimmed)
+        end
+        if resultMsg then
+            printLocal(resultMsg)
+            if status then status:SetText(resultMsg) end
+        end
+        return ok
+    end
+    if cmd == "promotions" or cmd == "promos" then
+        buildWindow()
+        window:Show()
+        renderTab("Promotions")
+        return
+    end
     if cmd == "update" or cmd == "full" then
         local previewOnly = type(arg) == "string" and (arg:lower():find("preview", 1, true) ~= nil or arg:lower():find("test", 1, true) ~= nil)
         H.PostComposed(previewOnly)
