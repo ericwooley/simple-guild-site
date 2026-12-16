@@ -102,10 +102,11 @@ const homeUrl = (overrides: Record<string, number>, hash = '') => {
   const qs = params.toString();
   return `${qs ? `/?${qs}` : '/'}${hash}`;
 };
+const communityInviteUrl = 'https://www.worldofwarcraft.com/invite/5ppRYE5ieN5?region=US&faction=Alliance';
 ---
 <Layout account={account} guild={guild} characters={characters} isGuildMaster={isGuildMaster}>
 <section class="hero" aria-labelledby="guild-title"><img class="hero-landscape" src="/guild-landscape.svg" alt="" width="1440" height="600" fetchpriority="high" /><div class="hero-shade" aria-hidden="true"></div>
-<div class="hero-content"><h1 id="guild-title" class="arcane-title">{guildName}</h1>{!account ? <div class="hero-actions"><a href="/login" class="arcane-btn">Sign in</a><a href="/feedback" class="arcane-btn arcane-btn-secondary">Thank a member</a></div> : primaryReviewLink && <div class="hero-actions"><button type="button" class="arcane-btn" data-copy-text={primaryReviewLink} data-short-review-character={!primaryCachedShortUrl && primaryCharForReview ? primaryCharForReview.id : undefined}>Copy my review link</button></div>}</div>
+<div class="hero-content"><h1 id="guild-title" class="arcane-title">{guildName}</h1><div class="hero-actions">{!account ? <><a href="/login" class="arcane-btn">Sign in</a><a href={communityInviteUrl} class="arcane-btn arcane-btn-secondary" target="_blank" rel="noopener noreferrer">Join WoW community</a><a href="/feedback" class="arcane-btn arcane-btn-secondary">Thank a member</a></> : <>{primaryReviewLink && <button type="button" class="arcane-btn" data-copy-text={primaryReviewLink} data-short-review-character={!primaryCachedShortUrl && primaryCharForReview ? primaryCharForReview.id : undefined}>Copy my review link</button>}<a href={communityInviteUrl} class="arcane-btn arcane-btn-secondary" target="_blank" rel="noopener noreferrer">Join WoW community</a></>}</div></div>
 <div class="hero-standard" aria-hidden="true"><div class="standard-ring"></div><GuildCrest large logoUrl={guild?.logoUrl} logoName={guild?.logoName} /></div>
 <span class="hero-corner top-left" aria-hidden="true"></span><span class="hero-corner top-right" aria-hidden="true"></span><span class="hero-corner bottom-left" aria-hidden="true"></span><span class="hero-corner bottom-right" aria-hidden="true"></span></section>
 {account && guild ? <>

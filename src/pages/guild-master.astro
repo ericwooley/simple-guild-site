@@ -14,7 +14,7 @@ import { rankQualityClass } from '../server/rarity.mjs';
 import { buildCombinedGuildUpdateMessages, buildStatusUpdateParts } from '../server/activityHighlights.mjs';
 import { formatCopper } from '../server/itemPrices.mjs';
 import { DEFAULT_REVIEW_MACRO_TEMPLATE, DEFAULT_REVIEW_MACRO_TITLE } from '../server/feedbackLinks.mjs';
-const {account, guild, characters, roster, bank, bankAnalytics, activityFeed, siteLogins, isGuildMaster, ranks, news, macros, designatedBanks, frontMessage, recapSettings} = await getPortalData(Astro.request);
+const {account, guild, characters, roster, bank, bankAnalytics, activityFeed, siteLogins, pendingPromotions = [], isGuildMaster, ranks, news, macros, designatedBanks, frontMessage, recapSettings} = await getPortalData(Astro.request);
 const hasCustomReviewMacro = macros.length > 0;
 const siteOrigin = (process.env.APP_ORIGIN || Astro.url.origin).replace(/\/+$/, '');
 const guildDisplayName = guild?.name || 'Band of the Helping Hand';
@@ -66,6 +66,48 @@ const newsPageUrl = (p: number) => `${p > 1 ? `/guild-master?npage=${p}` : '/gui
     {statusParts && (
       <StatusUpdateComposer settings={recapSettings} parts={statusParts} initialMessages={initialStatusMessages} />
     )}
+  </GuildPanel>
+
+  <GuildPanel id="pending-promotions" title="Pending promotions" icon="users">
+    <div class="row-actions" style="justify-content: flex-start; margin-bottom: 12px;">
+      <span class="badge">{pendingPromotions.length} ready for Member</span>
+      <span class="data-age">Signed into Hub with a verified Lv 30+ main — sync with Bridge to promote in Scout with /hh promote.</span>
+    </div>
+    {pendingPromotions.length > 0 ? (
+      <div class="roster-list" data-sortable-table>
+        <div class="roster-table-header roster-table-4col">
+          <button type="button" class="sort-header" data-sort-col="0" data-sort-type="text">Character</button>
+          <button type="button" class="sort-header" data-sort-col="1" data-sort-type="num">Level</button>
+          <button type="button" class="sort-header" data-sort-col="2" data-sort-type="text">Qualifying main</button>
+          <button type="button" class="sort-header" data-sort-col="3" data-sort-type="text">Promotion</button>
+        </div>
+        {pendingPromotions.map(promo => (
+          <div
+            class="roster-row"
+            data-s-name={promo.name}
+            data-s0={promo.name}
+            data-s1={String(promo.level ?? 0)}
+            data-s2={promo.mainName}
+            data-s3={`${promo.currentRank} -> ${promo.targetRank}`}
+          >
+            <div class="roster-summary roster-summary-table roster-summary-static roster-table-4col">
+              <div class="roster-identity">
+                {promo.characterId ? (
+                  <a class="roster-name profile-link" href={`/character/${encodeURIComponent(promo.characterId)}`}>{promo.name}</a>
+                ) : (
+                  <strong class="roster-name">{promo.name}</strong>
+                )}
+                {promo.className && <span class="roster-meta">{promo.className}</span>}
+                {promo.isAlt && <span class="badge">Alt</span>}
+              </div>
+              <span class="roster-cell" data-mobile-label="Level">{promo.level || '—'}</span>
+              <span class="roster-cell" data-mobile-label="Qualifying main">{promo.mainName} (Lv {promo.mainLevel})</span>
+              <span class="roster-cell" data-mobile-label="Promotion">{promo.currentRank} → {promo.targetRank}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : <p class="notice">No initiates are waiting for promotion right now.</p>}
   </GuildPanel>
 
   <GuildPanel id="site-logins" title="Site logins" icon="users">

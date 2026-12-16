@@ -27,8 +27,9 @@ import { rollupDonationTransactions } from './activityRollup.mjs';
 import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildLeaderboardMessages, buildStatusUpdateParts, sanitizeProfilePlug } from './activityHighlights.mjs';
 import { buildBankAnalytics } from './bankAnalytics.mjs';
 import { buildSignedGuildP2pBundle, getOrCreateAddonSigningKey } from './addonP2p.mjs';
+import { computePendingMemberPromotions } from './promotions.mjs';
 const DEFAULT_RECAP_SETTINGS = () => ({ prefix: '', postfix: '', days: 7, includePrefix: true, includeRecap: true, includeQuotes: true, includeBank: true, includeLiquidation: true, liquidationDays: 7, liquidationExcludedItemIds: [], includeLeaderboard: true, includePostfix: true });
-const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,recapSettings:DEFAULT_RECAP_SETTINGS(),news:[],macros:[],designatedBanks:[]});
+const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],pendingPromotions:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,recapSettings:DEFAULT_RECAP_SETTINGS(),news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
 const NO_PERMISSIONS = {approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false};
 function resolveRanks(state) {
@@ -973,6 +974,54 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
       };
     });
   }
+  if (access.isGuildMaster || access.permissions.manageGuildSync) {
+    const promoAccountRows = (await getPool().query(
+      `SELECT a.id,
+              (a.last_sign_in_at IS NOT NULL OR a.terms_agreed_at IS NOT NULL OR a.test_account = true) AS "hasSignedIn",
+              m.primary_character_id AS "primaryCharacterId"
+       FROM accounts a
+       INNER JOIN memberships m ON m.account_id = a.id AND m.guild_id = $1 AND m.active = true
+       WHERE a.test_account = false OR a.id = $2`,
+      [guild.id, identity.id]
+    )).rows;
+    const promoAccountIds = promoAccountRows.map(r => r.id);
+    const promoCharRows = promoAccountIds.length
+      ? (await getPool().query(
+          `SELECT id, account_id AS "accountId", name, level, verified
+           FROM account_characters
+           WHERE account_id = ANY($1::text[]) AND verified = true`,
+          [promoAccountIds]
+        )).rows
+      : [];
+    const charsByAcctId = new Map();
+    const pushAcctChar = (acctId, ch) => {
+      if (!acctId || !ch?.name) return;
+      const list = charsByAcctId.get(acctId) ?? [];
+      const n = normalize(ch.name);
+      if (!list.some(existing => (ch.id && existing.id === ch.id) || normalize(existing.name) === n)) {
+        list.push(ch);
+      }
+      charsByAcctId.set(acctId, list);
+    };
+    for (const row of promoCharRows) {
+      pushAcctChar(row.accountId, { id: row.id, name: row.name, level: row.level, verified: Boolean(row.verified) });
+    }
+    for (const ch of state.characters ?? []) {
+      if (ch.accountId && ch.active !== false && ch.verified) {
+        pushAcctChar(ch.accountId, { id: ch.id, name: ch.name, level: ch.level ?? null, verified: true });
+      }
+    }
+    output.pendingPromotions = computePendingMemberPromotions({
+      ranks: output.ranks,
+      roster: output.roster,
+      accounts: promoAccountRows.map(r => ({
+        id: r.id,
+        hasSignedIn: Boolean(r.hasSignedIn),
+        primaryCharacterId: r.primaryCharacterId || null,
+        characters: charsByAcctId.get(r.id) ?? [],
+      })),
+    });
+  }
   const rawBank = visibleBank(state,identity.id);
   const bankItemIds = [...new Set(rawBank.map(i => i.itemId).filter(id => Number.isSafeInteger(id) && id > 0))];
   const catalogRows = bankItemIds.length
@@ -1287,6 +1336,19 @@ export async function getGuildRecapData(request) {
         liquidationDays: rs.liquidationDays,
       },
     },
+    promotions: (data.isGuildMaster || data.permissions?.manageGuildSync)
+      ? (data.pendingPromotions ?? []).map(p => ({
+          name: p.name,
+          level: p.level,
+          currentRank: p.currentRank,
+          currentRankIndex: p.currentRankIndex,
+          targetRank: p.targetRank,
+          targetRankIndex: p.targetRankIndex,
+          mainName: p.mainName,
+          mainLevel: p.mainLevel,
+          isAlt: Boolean(p.isAlt),
+        }))
+      : [],
   };
 }
 export async function getGuildAddonData(request) {
