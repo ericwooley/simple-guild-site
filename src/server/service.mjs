@@ -15,7 +15,7 @@ import {
   notifyReputationPromotion,
   notifyTitleAssigned,
 } from './notifications.mjs';
-import { applyBattleNetGuildProfessions, fetchBattleNetGuildProfessions, getBattleNetClientToken, safeLocalPath, syncBattleNetGuildProfessions } from './battlenet.mjs';
+import { applyBattleNetGuildProfessions, configuredGuildSlug, fetchBattleNetGuildProfessions, getBattleNetClientToken, safeLocalPath, syncBattleNetGuildProfessions } from './battlenet.mjs';
 import { authorizeSnapshot, characterKey, InputError, mergeSnapshot, normalize, validateSnapshot, visibleBank } from './domain.mjs';
 import { donationHonorPoints, helpingPointsForLevel, reputationStanding } from './reputation.mjs';
 import { percentileQualityClass } from './rarity.mjs';
@@ -28,6 +28,7 @@ import { buildCombinedGuildUpdateMessages, buildGuildChatHighlights, buildGuildL
 import { buildBankAnalytics } from './bankAnalytics.mjs';
 import { buildSignedGuildP2pBundle, getOrCreateAddonSigningKey } from './addonP2p.mjs';
 import { computePendingMemberPromotions } from './promotions.mjs';
+import { buildCommunityRosterAndBadges } from './alumni.mjs';
 const DEFAULT_RECAP_SETTINGS = () => ({ prefix: '', postfix: '', days: 7, includePrefix: true, includeRecap: true, includeQuotes: true, includeBank: true, includeLiquidation: true, liquidationDays: 7, liquidationExcludedItemIds: [], includeLeaderboard: true, includePostfix: true });
 const empty = () => ({account:null,guild:null,characters:[],roster:[],bank:[],bankTransactions:[],guildBankHistory:[],bankContributions:[],bankAnalytics:null,requests:[],professions:[],tokens:[],syncs:[],commendations:[],activityFeed:[],siteLogins:[],pendingPromotions:[],isGuildMaster:false,permissions:{approveBankRequests:false,assignTitles:false,manageGuildSync:false,manageAnnouncements:false},ranks:[],motd:null,guildInfo:null,frontMessage:null,recapSettings:DEFAULT_RECAP_SETTINGS(),news:[],macros:[],designatedBanks:[]});
 const ALL_PERMISSIONS = {approveBankRequests:true,assignTitles:true,manageGuildSync:true,manageAnnouncements:true};
@@ -59,6 +60,7 @@ function rankNameFor(state, rankIndex, fallback = null) {
 function resolveAccess(identity, characters, state, activeGuildId) {
   const selected = characters.find(c => c.isMain && c.verified) ?? null;
   if (!activeGuildId) return {isGuildMaster:false,permissions:{...NO_PERMISSIONS},selected};
+  if (identity.membershipStatus === 'alumni') return {isGuildMaster:false,permissions:{...NO_PERMISSIONS},selected};
   if (identity.testAccount) {
     const isGuildMaster = identity.role === 'owner' && (!selected || selected.guildRank === 'Guild Master');
     const permissions = identity.role === 'owner' ? {...ALL_PERMISSIONS} : {...NO_PERMISSIONS};
@@ -101,24 +103,92 @@ function guildSummary(guild) {
   };
 }
 async function resolveActiveGuildId(db, identity, accountCharactersRaw) {
-  if (identity.testAccount) return identity.guildId ?? null;
+  if (identity.testAccount) {
+    identity.membershipStatus = identity.membershipStatus || 'guild';
+    return identity.guildId ?? null;
+  }
   const selected = accountCharactersRaw.find(c => c.isMain && c.verified) ?? null;
-  if (!selected?.guildSlug) return null;
-  const candidate = `bnet:${selected.region || 'us'}:${selected.guildSlug}`;
-  const membership = (await db.query(
-    `SELECT m.guild_id, m.role, g.blizzard_guild_id
+  const preferredSlug = configuredGuildSlug();
+  const preferredRegion = (selected?.region || accountCharactersRaw[0]?.region || process.env.BNET_REGION || 'us').trim().toLowerCase();
+
+  // In single-guild mode (BNET_GUILD_SLUG configured), prefer the configured community guild
+  // whether the account is currently in-guild (even if a graduated main is selected) or alumni.
+  if (preferredSlug) {
+    const preferredGuildId = `bnet:${preferredRegion}:${preferredSlug}`;
+    const prefMem = (await db.query(
+      `SELECT m.guild_id, m.role, m.membership_status AS "membershipStatus", g.blizzard_guild_id
+       FROM memberships m
+       JOIN guilds g ON g.id = m.guild_id
+       WHERE m.account_id=$1 AND m.guild_id=$2 AND m.active=true`,
+      [identity.id, preferredGuildId]
+    )).rows[0];
+    if (prefMem) {
+      if (prefMem.membershipStatus === 'alumni') {
+        identity.role = 'member';
+        identity.membershipStatus = 'alumni';
+        return prefMem.guild_id;
+      }
+      const hasMatchingGuildChar = prefMem.blizzard_guild_id !== null
+        && prefMem.blizzard_guild_id !== undefined
+        && accountCharactersRaw.some(c =>
+          c.verified
+          && c.guildSlug === preferredSlug
+          && c.guildId
+          && Number(c.guildId) === Number(prefMem.blizzard_guild_id)
+        );
+      if (hasMatchingGuildChar) {
+        identity.role = prefMem.role;
+        identity.membershipStatus = 'guild';
+        return prefMem.guild_id;
+      }
+    }
+  }
+
+  // Standard selected-character guild lookup (multi-guild or non-configured guild).
+  if (selected?.guildSlug) {
+    const candidate = `bnet:${selected.region || 'us'}:${selected.guildSlug}`;
+    const membership = (await db.query(
+      `SELECT m.guild_id, m.role, m.membership_status AS "membershipStatus", g.blizzard_guild_id
+       FROM memberships m
+       JOIN guilds g ON g.id = m.guild_id
+       WHERE m.account_id=$1 AND m.guild_id=$2 AND m.active=true`,
+      [identity.id, candidate]
+    )).rows[0];
+    if (membership) {
+      if (membership.membershipStatus === 'alumni') {
+        identity.role = 'member';
+        identity.membershipStatus = 'alumni';
+        return membership.guild_id;
+      }
+      if (!candidate.startsWith('bnet:') || (
+        membership.blizzard_guild_id !== null
+        && membership.blizzard_guild_id !== undefined
+        && selected.guildId
+        && Number(membership.blizzard_guild_id) === Number(selected.guildId)
+      )) {
+        identity.role = membership.role;
+        identity.membershipStatus = 'guild';
+        return membership.guild_id;
+      }
+    }
+  }
+
+  // Fallback for Graduates whose selected character has no portal guild: keep community alumni access.
+  const alumniMem = (await db.query(
+    `SELECT m.guild_id, m.role, m.membership_status AS "membershipStatus"
      FROM memberships m
      JOIN guilds g ON g.id = m.guild_id
-     WHERE m.account_id=$1 AND m.guild_id=$2 AND m.active=true`,
-    [identity.id, candidate]
+     WHERE m.account_id=$1 AND m.active=true AND m.membership_status='alumni'
+     ORDER BY m.graduated_at DESC NULLS LAST, m.guild_id ASC
+     LIMIT 1`,
+    [identity.id]
   )).rows[0];
-  if (!membership) return null;
-  if (candidate.startsWith('bnet:')) {
-    if (membership.blizzard_guild_id === null || membership.blizzard_guild_id === undefined) return null;
-    if (!selected.guildId || Number(membership.blizzard_guild_id) !== Number(selected.guildId)) return null;
+  if (alumniMem) {
+    identity.role = 'member';
+    identity.membershipStatus = 'alumni';
+    return alumniMem.guild_id;
   }
-  identity.role = membership.role;
-  return membership.guild_id;
+  return null;
 }
 function matchesPortalGuild(c, activeGuildSlug, guildRegion, blizzardGuildId) {
   if (!activeGuildSlug) return true;
@@ -253,13 +323,18 @@ export async function getGuildFeedbackData(request, slugOrId) {
       [identity.id]
     ),
     db.query(
-      `SELECT role FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true LIMIT 1`,
+      `SELECT role, membership_status AS "membershipStatus" FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true LIMIT 1`,
       [identity.id, guildRow.id]
     ),
     db.query(
       `SELECT id, name FROM guild_roster_members WHERE guild_id=$1
        UNION
-       SELECT id, name FROM guild_characters WHERE guild_id=$1 AND active=true`,
+       SELECT id, name FROM guild_characters WHERE guild_id=$1 AND active=true
+       UNION
+       SELECT ac.id, ac.name
+       FROM account_characters ac
+       JOIN memberships m ON m.account_id = ac.account_id AND m.guild_id = $1 AND m.active = true
+       WHERE ac.verified = true`,
       [guildRow.id]
     ),
   ]);
@@ -405,7 +480,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     `SELECT count(*)::int AS count FROM account_notifications WHERE account_id=$1 AND read_at IS NULL`,
     [identity.id]
   )).rows[0]?.count ?? 0;
-  output.account = {id:identity.id,battleTag:identity.battleTag,role:activeGuildId ? (identity.role ?? null) : null,testAccount:identity.testAccount,charactersSyncedAt:identity.charactersSyncedAt instanceof Date ? identity.charactersSyncedAt.toISOString() : (identity.charactersSyncedAt ?? null),charactersSyncError:identity.charactersSyncError ?? null,email:identity.email ?? null,emailVerified:Boolean(identity.emailVerified),emailOptedOut:Boolean(identity.emailOptedOut),profilePlug:identity.profilePlug ?? null,notifications:notifRows,unreadNotificationCount};
+  output.account = {id:identity.id,battleTag:identity.battleTag,role:activeGuildId ? (identity.role ?? null) : null,membershipStatus:activeGuildId ? (identity.membershipStatus || 'guild') : null,testAccount:identity.testAccount,charactersSyncedAt:identity.charactersSyncedAt instanceof Date ? identity.charactersSyncedAt.toISOString() : (identity.charactersSyncedAt ?? null),charactersSyncError:identity.charactersSyncError ?? null,email:identity.email ?? null,emailVerified:Boolean(identity.emailVerified),emailOptedOut:Boolean(identity.emailOptedOut),profilePlug:identity.profilePlug ?? null,notifications:notifRows,unreadNotificationCount};
   if (!activeGuildId) { output.characters = accountCharactersRaw.map(c => safeCharacter(c)); return output; }
   const result = await getPool().query('SELECT id,name,realm,region,display_name,logo_name,logo_mime,logo_updated_at,motd_text,motd_updated_at,motd_updated_by,guild_info_text,guild_info_updated_at,guild_info_updated_by,front_message_title,front_message_body,front_message_updated_at,front_message_updated_by,recap_prefix,recap_postfix,recap_config,roster_captured_at,guild_meta_captured_at,blizzard_guild_id FROM guilds WHERE id=$1',[activeGuildId]);
   const guild = result.rows[0]; if (!guild) { output.characters = accountCharactersRaw.map(c => safeCharacter(c)); return output; }
@@ -419,27 +494,41 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
   });
   const guildCharacters = state.characters.filter(c => c.accountId === identity.id && c.active !== false).map(c => safeCharacter(c, state, activeGuildSlug));
   output.characters = identity.testAccount ? guildCharacters : (accountCharacters.length ? accountCharacters : guildCharacters);
-  const membershipPrimaryRows = (await getPool().query(
-    `SELECT account_id AS "accountId", primary_character_id AS "primaryCharacterId" FROM memberships WHERE guild_id=$1 AND active=true`,
+  const activeMembershipRows = (await getPool().query(
+    `SELECT account_id AS "accountId", role, membership_status AS "membershipStatus", primary_character_id AS "primaryCharacterId", graduated_at AS "graduatedAt"
+     FROM memberships
+     WHERE guild_id=$1 AND active=true`,
     [guild.id]
-  )).rows;
-  const primaryByAccountId = new Map(membershipPrimaryRows.filter(r => r.primaryCharacterId).map(r => [r.accountId, r.primaryCharacterId]));
+  )).rows.map(r => ({
+    ...r,
+    graduatedAt: r.graduatedAt instanceof Date ? r.graduatedAt.toISOString() : (r.graduatedAt ?? null),
+  }));
+  const primaryByAccountId = new Map(activeMembershipRows.filter(r => r.primaryCharacterId).map(r => [r.accountId, r.primaryCharacterId]));
   const ownGuildChars = output.characters.filter(c => activeGuildSlug ? c.guildSlug === activeGuildSlug : true);
+  const ownVerifiedChars = output.characters.filter(c => c.verified);
   const ownStoredPrimary = primaryByAccountId.get(identity.id) ?? null;
-  const ownPrimaryValid = ownStoredPrimary && ownGuildChars.some(c => c.id === ownStoredPrimary) ? ownStoredPrimary : null;
-  const needsPrimaryChoice = Boolean(!identity.testAccount && ownGuildChars.length > 0 && !ownPrimaryValid);
+  const ownPrimaryValid = ownStoredPrimary && ownVerifiedChars.some(c => c.id === ownStoredPrimary) ? ownStoredPrimary : null;
+  const needsPrimaryChoice = Boolean(!identity.testAccount && ownVerifiedChars.length > 0 && !ownPrimaryValid);
   output.account = {
     ...output.account,
     primaryCharacterId: ownPrimaryValid,
     needsPrimaryChoice,
     needsEmailPrompt: Boolean(!identity.testAccount && !needsPrimaryChoice && !identity.emailPromptedAt && !identity.emailVerified && !identity.emailOptedOut),
-    guildCharacters: ownGuildChars.map(c => ({ id: c.id, name: c.name, level: c.level, className: c.className, guildRank: c.guildRank }))
+    guildCharacters: (ownGuildChars.length ? ownGuildChars : ownVerifiedChars).map(c => ({ id: c.id, name: c.name, level: c.level, className: c.className, guildRank: c.guildRank }))
   };
-  const guildAcctCharsRows = activeGuildSlug
+  const activeMemberAccountIds = activeMembershipRows.map(r => r.accountId);
+  const memberAcctCharsRows = activeMemberAccountIds.length
     ? (await getPool().query(
-        `SELECT id, account_id AS "accountId", name, level, class_name AS "className", guild_rank AS "guildRank", guild_rank_index AS "guildRankIndex" FROM account_characters WHERE guild_slug=$1 AND region=$2 AND verified=true`,
-        [activeGuildSlug, guild.region]
-      )).rows
+        `SELECT id, account_id AS "accountId", name, realm, region, ruleset, level, class_name AS "className", race_name AS "raceName", faction,
+                guild_name AS "guildName", guild_slug AS "guildSlug", guild_id AS "guildId", guild_rank AS "guildRank", guild_rank_index AS "guildRankIndex",
+                avatar_url AS "avatarUrl", render_url AS "renderUrl", is_main AS "isMain", verified, updated_at AS "updatedAt"
+         FROM account_characters
+         WHERE account_id = ANY($1::text[]) AND verified = true`,
+        [activeMemberAccountIds]
+      )).rows.map(c => ({
+        ...c,
+        updatedAt: c.updatedAt instanceof Date ? c.updatedAt.toISOString() : (c.updatedAt ?? null),
+      }))
     : [];
   const accountIdByCharId = new Map();
   const accountIdByCharNorm = new Map();
@@ -449,7 +538,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
       accountIdByCharNorm.set(normalize(gc.name), gc.accountId);
     }
   }
-  for (const ac of guildAcctCharsRows) {
+  for (const ac of memberAcctCharsRows) {
     if (ac.accountId) {
       accountIdByCharId.set(ac.id, ac.accountId);
       accountIdByCharNorm.set(normalize(ac.name), ac.accountId);
@@ -666,17 +755,6 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
       professions: (charMatch?.professions ?? []).map(p => ({ id: p.id, name: p.name, rank: p.rank, maxRank: p.maxRank, recipeCount: (p.recipes ?? []).length }))
     };
   });
-  const positiveDonations = baseRoster.map(m => m.donatedCopper).filter(v => v > 0);
-  const positiveReps = baseRoster.map(m => m.reputationCount).filter(v => v > 0);
-  const rosterWithAccount = baseRoster.map(m => {
-    const ownerAccountId = accountIdByCharId.get(m.id) ?? accountIdByCharNorm.get(normalize(m.name)) ?? null;
-    return {
-      ...m,
-      _ownerAccountId: ownerAccountId,
-      donatedQualityClass: percentileQualityClass(m.donatedCopper, positiveDonations),
-      reputationQualityClass: percentileQualityClass(m.reputationCount, positiveReps),
-    };
-  });
   const plugRows = (await getPool().query(
     `SELECT a.id, a.profile_plug AS "profilePlug"
      FROM accounts a
@@ -685,82 +763,26 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     [guild.id]
   )).rows;
   const plugByAccountId = new Map(plugRows.map(r => [r.id, r.profilePlug]));
-  const membersByAccount = new Map();
-  for (const m of rosterWithAccount) {
-    if (!m._ownerAccountId) continue;
-    const list = membersByAccount.get(m._ownerAccountId) ?? [];
-    list.push(m);
-    membersByAccount.set(m._ownerAccountId, list);
-  }
-  output.roster = rosterWithAccount.map(({ _ownerAccountId, ...m }) => {
-    const primaryId = _ownerAccountId ? (primaryByAccountId.get(_ownerAccountId) ?? null) : null;
-    const peers = _ownerAccountId ? (membersByAccount.get(_ownerAccountId) ?? []) : [];
-    const primaryPeer = primaryId ? (peers.find(p => p.id === primaryId) ?? null) : null;
-    const isGuildPrimary = Boolean(primaryPeer && primaryPeer.id === m.id);
-    const alts = isGuildPrimary
-      ? peers
-          .filter(p => p.id !== m.id)
-          .sort((a, b) => (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name))
-          .map(p => ({ id: p.id, name: p.name, level: p.level, className: p.className, guildRank: p.guildRank, guildRankIndex: p.guildRankIndex }))
-      : [];
-    const primaryCharacter = !isGuildPrimary && primaryPeer
-      ? { id: primaryPeer.id, name: primaryPeer.name, level: primaryPeer.level, className: primaryPeer.className }
-      : null;
-    const profilePlug = _ownerAccountId ? (plugByAccountId.get(_ownerAccountId) ?? null) : null;
-    return { ...m, isGuildPrimary, alts, primaryCharacter, profilePlug };
+  const community = buildCommunityRosterAndBadges({
+    baseRoster,
+    memberships: activeMembershipRows,
+    accountCharacters: memberAcctCharsRows,
+    accountIdByCharId,
+    accountIdByCharNorm,
+    plugByAccountId,
+    commendationStats,
+    donationStats: (norm) => donationByNorm.get(norm) ?? { count: 0, copperBig: 0n },
+    manualContribStats,
+    donationHonorPoints,
+    formatCopper,
+    clampSafeInt,
+    guildRealm: guild.realm,
   });
+  output.roster = community.roster;
+  const membersByAccount = community.membersByAccount;
   const rosterIdByNorm = new Map(output.roster.map(m => [normalize(m.name), m.id]));
   const rosterById = new Map(output.roster.map(m => [m.id, m]));
-  const compactBadgeGold = (copper, signed = false) => {
-    const raw = Math.trunc(Number(copper) || 0);
-    if (raw === 0) return '';
-    const sign = raw < 0 ? '-' : (signed ? '+' : '');
-    const c = Math.abs(raw);
-    const g = Math.floor(c / 10000);
-    const s = Math.floor((c % 10000) / 100);
-    if (g >= 1) return `${sign}${g}g`;
-    if (s >= 1) return `${sign}${s}s`;
-    return `${sign}${c}c`;
-  };
-  const rolledBadgeTotals = new Map();
-  for (const m of output.roster) {
-    if (m.isBankAlt) continue;
-    const key = m.primaryCharacter?.id || m.id;
-    if (!key) continue;
-    const prev = rolledBadgeTotals.get(key) ?? { rep: 0, donatedCopper: 0, netCopper: 0, hasNet: false };
-    prev.rep += Number(m.reputationCount) || 0;
-    prev.donatedCopper += Number(m.donatedCopper) || 0;
-    if (typeof m.netContributionCopper === 'number') {
-      prev.netCopper += m.netContributionCopper;
-      prev.hasNet = true;
-    }
-    rolledBadgeTotals.set(key, prev);
-  }
-  const badgePositiveReps = [...rolledBadgeTotals.values()].map(v => v.rep).filter(v => v > 0);
-  const badgePositiveDonations = [...rolledBadgeTotals.values()].map(v => v.donatedCopper).filter(v => v > 0);
-  const profileBadges = {};
-  for (const m of output.roster) {
-    if (m.isBankAlt) continue;
-    const key = m.primaryCharacter?.id || m.id;
-    const rolled = key ? rolledBadgeTotals.get(key) : null;
-    const totalRep = rolled ? rolled.rep : (Number(m.reputationCount) || 0);
-    const totalDonated = rolled ? rolled.donatedCopper : (Number(m.donatedCopper) || 0);
-    const hasNet = rolled ? rolled.hasNet : (typeof m.netContributionCopper === 'number');
-    const totalNet = rolled && rolled.hasNet ? rolled.netCopper : (typeof m.netContributionCopper === 'number' ? m.netContributionCopper : totalDonated);
-    const badge = {
-      rep: totalRep,
-      repQualityClass: totalRep > 0 ? percentileQualityClass(totalRep, badgePositiveReps) : 'quality-poor',
-      net: hasNet ? compactBadgeGold(totalNet, true) : '',
-      netNeg: hasNet && totalNet < 0,
-      donated: compactBadgeGold(totalDonated, false),
-      donatedQualityClass: totalDonated > 0 ? percentileQualityClass(totalDonated, badgePositiveDonations) : 'quality-poor',
-      standing: totalRep > 0 ? (reputationStanding(totalRep)?.label || m.reputation?.label || 'Neutral') : 'Neutral',
-    };
-    m.profileBadge = badge;
-    if (m.id) profileBadges[m.id] = badge;
-    const normKey = normalize(m.name);
-    if (normKey) profileBadges[normKey] = badge;
-  }
+  const profileBadges = community.profileBadges;
   output.profileBadges = profileBadges;
   const badgeFor = (charId, name) => (charId && profileBadges[charId]) || (name && profileBadges[normalize(name)]) || null;
   const resolveDonationAttribution = (rawName, rawCharId = null) => {
@@ -1013,7 +1035,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     }
     output.pendingPromotions = computePendingMemberPromotions({
       ranks: output.ranks,
-      roster: output.roster,
+      roster: community.guildRoster,
       accounts: promoAccountRows.map(r => ({
         id: r.id,
         hasSignedIn: Boolean(r.hasSignedIn),
@@ -1400,17 +1422,6 @@ export async function getGuildAddonData(request) {
     .map(r => ({ ...r, crafters: r.crafters.sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name)) }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const compactGold = (copper, signed = false) => {
-    const raw = Math.trunc(Number(copper) || 0);
-    if (raw === 0) return '';
-    const sign = raw < 0 ? '-' : (signed ? '+' : '');
-    const c = Math.abs(raw);
-    const g = Math.floor(c / 10000);
-    const s = Math.floor((c % 10000) / 100);
-    if (g >= 1) return `${sign}${g}g`;
-    if (s >= 1) return `${sign}${s}s`;
-    return `${sign}${c}c`;
-  };
   const qualityClassToNum = (cls) => {
     if (cls === 'quality-legendary') return 5;
     if (cls === 'quality-epic') return 4;
@@ -1419,48 +1430,31 @@ export async function getGuildAddonData(request) {
     if (cls === 'quality-common') return 1;
     return 0;
   };
-  const primaryStatsById = new Map();
-  for (const m of data.roster ?? []) {
-    if (m.isBankAlt) continue;
-    const key = m.primaryCharacter?.id || m.id;
-    if (!key) continue;
-    const prev = primaryStatsById.get(key) ?? { rep: 0, donatedCopper: 0, netCopper: 0, hasNet: false };
-    prev.rep += Number(m.reputationCount) || 0;
-    prev.donatedCopper += Number(m.donatedCopper) || 0;
-    if (typeof m.netContributionCopper === 'number') {
-      prev.netCopper += m.netContributionCopper;
-      prev.hasNet = true;
-    }
-    primaryStatsById.set(key, prev);
-  }
-  const positiveReps = [...primaryStatsById.values()].map(v => v.rep).filter(v => v > 0);
-  const positiveDonations = [...primaryStatsById.values()].map(v => v.donatedCopper).filter(v => v > 0);
   const members = (data.roster ?? []).map(m => {
-    const key = m.primaryCharacter?.id || m.id;
-    const rolled = key ? primaryStatsById.get(key) : null;
-    const totalRep = rolled ? rolled.rep : (Number(m.reputationCount) || 0);
-    const totalDonated = rolled ? rolled.donatedCopper : (Number(m.donatedCopper) || 0);
-    const hasNet = rolled ? rolled.hasNet : (typeof m.netContributionCopper === 'number');
-    const totalNet = rolled && rolled.hasNet ? rolled.netCopper : (typeof m.netContributionCopper === 'number' ? m.netContributionCopper : totalDonated);
-    const standing = totalRep > 0 ? (reputationStanding(totalRep)?.label || m.reputation?.label || 'Neutral') : (m.reputation?.label || 'Neutral');
+    const badge = m.profileBadge ?? null;
+    const totalRep = badge ? (Number(badge.rep) || 0) : (Number(m.accountReputationCount ?? m.reputationCount) || 0);
+    const standing = totalRep > 0
+      ? (reputationStanding(totalRep)?.label || badge?.standing || m.reputation?.label || 'Neutral')
+      : (m.reputation?.label || 'Neutral');
     return {
       name: String(m.name || ''),
-      rank: m.guildRank || '',
+      rank: m.isGraduate ? 'Graduate' : (m.guildRank || ''),
       level: Number(m.level) || 0,
       standing,
       rep: totalRep,
-      repQ: qualityClassToNum(percentileQualityClass(totalRep, positiveReps)),
-      donated: compactGold(totalDonated, false),
-      donatedQ: qualityClassToNum(percentileQualityClass(totalDonated, positiveDonations)),
-      net: hasNet ? compactGold(totalNet, true) : '',
-      netNeg: hasNet && totalNet < 0,
+      repQ: badge ? qualityClassToNum(badge.repQualityClass) : 0,
+      donated: '',
+      donatedQ: 0,
+      net: '',
+      netNeg: false,
       main: m.primaryCharacter?.name || '',
       titles: Array.isArray(m.titles) ? m.titles : [],
       plug: m.profilePlug || '',
     };
   }).sort((a, b) => b.rep - a.rep || a.name.localeCompare(b.name));
 
-  const primaryChar = (data.account.guildCharacters ?? []).find(gc => gc.id === data.account.primaryCharacterId)
+  const primaryChar = (data.characters ?? []).find(c => c.id === data.account.primaryCharacterId && c.verified)
+    ?? (data.account.guildCharacters ?? []).find(gc => gc.id === data.account.primaryCharacterId)
     ?? (data.characters ?? []).find(c => c.isMain && c.verified)
     ?? (data.account.guildCharacters ?? [])[0]
     ?? null;
@@ -1608,15 +1602,16 @@ export async function handleAction(request, address) {
     need(activeGuildId, 'Only verified guild members can create review links.', 403);
     const characterId = typeof body.characterId === 'string' ? body.characterId.trim() : '';
     need(characterId.length > 0 && characterId.length <= 120, 'Choose a valid character.', 400);
-    const activeGuildSlug = activeGuildId.startsWith('bnet:') ? activeGuildId.split(':').slice(2).join(':') : null;
     const exists = (await db.query(
       `SELECT 1 FROM guild_characters WHERE guild_id=$2 AND id=$1 AND active=true
        UNION ALL
        SELECT 1 FROM guild_roster_members WHERE guild_id=$2 AND id=$1
        UNION ALL
-       SELECT 1 FROM account_characters WHERE account_id=$3 AND id=$1 AND verified=true AND ($4::text IS NULL OR guild_slug=$4)
+       SELECT 1 FROM account_characters ac
+       JOIN memberships m ON m.account_id = ac.account_id AND m.guild_id = $2 AND m.active = true
+       WHERE ac.id = $1 AND ac.verified = true
        LIMIT 1`,
-      [characterId, activeGuildId, acct.id, activeGuildSlug]
+      [characterId, activeGuildId]
     )).rowCount > 0;
     need(exists, 'Character not found in your guild.', 404);
     const result = await getOrCreateFeedbackShortUrl(db, { origin, characterId });
@@ -1783,7 +1778,12 @@ export async function handleAction(request, address) {
       const rosterMembers = (await db.query(
         `SELECT id, name, NULL::text AS account_id FROM guild_roster_members WHERE guild_id=$1
          UNION
-         SELECT id, name, account_id FROM guild_characters WHERE guild_id=$1 AND active=true`,
+         SELECT id, name, account_id FROM guild_characters WHERE guild_id=$1 AND active=true
+         UNION
+         SELECT ac.id, ac.name, ac.account_id
+         FROM account_characters ac
+         JOIN memberships m ON m.account_id = ac.account_id AND m.guild_id = $1 AND m.active = true
+         WHERE ac.verified = true`,
         [targetGuild.id]
       )).rows;
       const resolvedTargets = [];
@@ -1863,8 +1863,11 @@ export async function handleAction(request, address) {
     const guild = (await db.query('SELECT id,name,display_name,realm,region,motd_text,motd_updated_at,motd_updated_by,guild_info_text,guild_info_updated_at,guild_info_updated_by,roster_captured_at,guild_meta_captured_at,blizzard_guild_id FROM guilds WHERE id=$1 FOR UPDATE',[activeGuildId])).rows[0];
     need(guild,'Guild not found.',404);
     const memberLock = body.action === 'set-guild-primary' ? 'FOR UPDATE' : 'FOR SHARE';
-    const member = (await db.query(`SELECT role FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true ${memberLock}`,[account.id,activeGuildId])).rows[0];
-    need(member,'Your guild access has ended.'); account.role = member.role;
+    const member = (await db.query(`SELECT role, membership_status AS "membershipStatus" FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true ${memberLock}`,[account.id,activeGuildId])).rows[0];
+    need(member,'Your guild access has ended.');
+    account.role = member.role;
+    account.membershipStatus = member.membershipStatus || 'guild';
+    const isGuildStatus = account.membershipStatus === 'guild';
     // Re-read account characters AFTER acquiring guild + membership locks so ranks/membership cannot be stale.
     const acctChars = (await db.query(`SELECT id,name,realm,region,level,guild_slug AS "guildSlug",guild_id AS "guildId",guild_rank AS "guildRank",guild_rank_index AS "guildRankIndex",is_main AS "isMain",verified FROM account_characters WHERE account_id=$1`,[account.id])).rows;
     const state = await loadGuildState(db, activeGuildId, guild);
@@ -1875,6 +1878,7 @@ export async function handleAction(request, address) {
     const requirePermission = (key, message) => need(access.isGuildMaster || access.permissions[key], message);
     const ownCharacter = id => activeChars.find(c => c.id === id && c.verified && matchesPortalGuild(c, activeGuildSlug, guild.region, guild.blizzard_guild_id));
     if (body.action === 'issue-token') {
+      need(isGuildStatus,'Addon sync tokens require an active character in the guild.',403);
       need(['member','guild'].includes(body.scope),'Choose a token scope.',400);
       if (body.scope === 'guild') need(access.isGuildMaster,'Only the verified Guild Master can create a guild sync token.');
       need(activeChars.some(c => c.verified),'Verify a character before creating a sync token.');
@@ -1901,11 +1905,13 @@ export async function handleAction(request, address) {
         .reduce((n, r) => n + r.quantity, 0);
     };
     if (body.action === 'favorite') {
+      need(isGuildStatus,'Guild bank favorites require an active character in the guild.',403);
       need(bank.some(i => i.itemKey === body.itemKey),'The item is unavailable.',404);
       const exists = await db.query('SELECT 1 FROM guild_bank_favorites WHERE guild_id=$1 AND account_id=$2 AND item_key=$3',[guild.id,account.id,body.itemKey]);
       if (exists.rowCount) await db.query('DELETE FROM guild_bank_favorites WHERE guild_id=$1 AND account_id=$2 AND item_key=$3',[guild.id,account.id,body.itemKey]);
       else await db.query('INSERT INTO guild_bank_favorites(guild_id,account_id,item_key) VALUES($1,$2,$3)',[guild.id,account.id,body.itemKey]);
     } else if (body.action === 'request-item') {
+      need(isGuildStatus,'Guild bank requests require an active character in the guild.',403);
       if (typeof body.guildId === 'string' && body.guildId.trim()) {
         need(body.guildId.trim() === guild.id, 'Your active guild changed. Reload the bank page and try again.', 409);
       }
@@ -1948,7 +1954,7 @@ export async function handleAction(request, address) {
       const transitions = {pending:['approved','declined'],approved:['fulfilled','declined']};
       need(transitions[target.status]?.includes(body.status),'This request cannot move to that status.',409);
       if (body.status === 'approved') {
-        const reqMember = (await db.query('SELECT 1 FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true',[target.accountId,guild.id])).rowCount;
+        const reqMember = (await db.query("SELECT 1 FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true AND membership_status='guild'",[target.accountId,guild.id])).rowCount;
         need(reqMember > 0,'The requester is no longer an active guild member. Decline this request instead.',409);
         if (activeGuildSlug) {
           const stillOwned = target.characterId
@@ -2007,14 +2013,15 @@ export async function handleAction(request, address) {
     } else if (body.action === 'set-guild-primary') {
       need(typeof body.characterId === 'string' && body.characterId.trim().length > 0,'Choose your primary character.',400);
       const targetId = body.characterId.trim();
-      const acctMatch = acctChars.find(c => c.id === targetId && c.verified && matchesPortalGuild(c, activeGuildSlug, guild.region, guild.blizzard_guild_id));
+      const acctMatch = acctChars.find(c => c.id === targetId && c.verified);
       const allowGuildFallback = account.testAccount || !acctChars.length;
       const guildMatch = allowGuildFallback ? state.characters.find(c => c.id === targetId && c.accountId === account.id && c.active !== false) : null;
-      need(Boolean(acctMatch || guildMatch),'Choose one of your characters in this guild.',403);
+      need(Boolean(acctMatch || guildMatch),'Choose one of your verified characters.',403);
       const resolvedCharId = acctMatch?.id || guildMatch?.id;
       await db.query('UPDATE memberships SET primary_character_id=$3 WHERE account_id=$1 AND guild_id=$2',[account.id,guild.id,resolvedCharId]);
       return { ok: true, message: 'Primary character saved.' };
     } else if (body.action === 'set-offer') {
+      need(isGuildStatus,'Offering guild crafts requires an active character in the guild.',403);
       need(typeof body.offered === 'boolean','Choose an offer status.',400);
       let found = null;
       for (const char of state.characters.filter(c=>c.accountId === account.id && c.verified && c.active !== false)) for (const prof of char.professions ?? []) for (const recipe of prof.recipes ?? []) {
@@ -2218,15 +2225,24 @@ export async function handleAction(request, address) {
       need(targetIds.length >= 1 && targetIds.length <= 40,'Choose at least one guild member to thank (up to 40).',400);
       const message = typeof body.message === 'string' ? body.message.trim() : '';
       need(message.length > 0 && message.length <= 500 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(message),'Describe how they helped you (up to 500 characters).',400);
+      const communityChars = (await db.query(
+        `SELECT ac.id, ac.name, ac.account_id AS "accountId"
+         FROM account_characters ac
+         JOIN memberships m ON m.account_id = ac.account_id AND m.guild_id = $1 AND m.active = true
+         WHERE ac.verified = true`,
+        [guild.id]
+      )).rows;
       const resolvedTargets = [];
       const seenTargetIds = new Set();
       for (const targetId of targetIds) {
         const targetChar = (state.characters ?? []).find(c => c.id === targetId && c.active !== false) ?? null;
         const targetRoster = (state.roster ?? []).find(r => r.id === targetId || (targetChar && (characterKey(r) === characterKey(targetChar) || normalize(r.name) === normalize(targetChar.name)))) ?? null;
-        need(targetChar || targetRoster,'One of the selected characters is not on the guild roster.',404);
-        const targetName = targetChar?.name || targetRoster?.name;
-        const resolvedTargetId = targetChar?.id || targetRoster?.id;
-        const isOwn = targetChar?.accountId === account.id || activeChars.some(c => c.id === resolvedTargetId || normalize(c.name) === normalize(targetName));
+        const targetAlumni = communityChars.find(c => c.id === targetId) ?? null;
+        need(targetChar || targetRoster || targetAlumni,'One of the selected characters is not part of this community.',404);
+        const targetName = targetChar?.name || targetRoster?.name || targetAlumni?.name;
+        const resolvedTargetId = targetChar?.id || targetRoster?.id || targetAlumni?.id;
+        const targetAcctId = targetChar?.accountId || targetAlumni?.accountId || null;
+        const isOwn = targetAcctId === account.id || activeChars.some(c => c.id === resolvedTargetId || normalize(c.name) === normalize(targetName));
         need(!isOwn,'You cannot leave a helping-hand note on your own character.',400);
         if (!seenTargetIds.has(resolvedTargetId)) {
           seenTargetIds.add(resolvedTargetId);
@@ -2501,7 +2517,7 @@ export async function handleSync(request, address) {
     if (isBearer) {
       if (bearerClaims.scope === 'guild') {
         const preTok = (await preDb.query(
-          `SELECT t.account_id, t.guild_id, a.test_account, m.role FROM sync_tokens t JOIN accounts a ON a.id=t.account_id JOIN memberships m ON m.account_id=t.account_id AND m.guild_id=t.guild_id WHERE t.id=$1 AND t.account_id=$2 AND t.guild_id=$3 AND t.scope='guild' AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp() AND m.active=true`,
+          `SELECT t.account_id, t.guild_id, a.test_account, m.role FROM sync_tokens t JOIN accounts a ON a.id=t.account_id JOIN memberships m ON m.account_id=t.account_id AND m.guild_id=t.guild_id WHERE t.id=$1 AND t.account_id=$2 AND t.guild_id=$3 AND t.scope='guild' AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp() AND m.active=true AND m.membership_status='guild'`,
           [bearerClaims.jti, bearerClaims.sub, bearerClaims.guild]
         )).rows[0];
         if (preTok) { preAccount = { id: preTok.account_id, role: preTok.role, testAccount: Boolean(preTok.test_account) }; preGuildId = preTok.guild_id; }
@@ -2576,10 +2592,10 @@ export async function handleSync(request, address) {
       const guild = (await db.query('SELECT id,name,display_name,realm,region,motd_text,motd_updated_at,motd_updated_by,guild_info_text,guild_info_updated_at,guild_info_updated_by,roster_captured_at,guild_meta_captured_at,blizzard_guild_id FROM guilds WHERE id=$1 FOR UPDATE',[claims.guild])).rows[0];
       need(guild,'The sync token no longer has access.',401);
       const result = await db.query(
-        `SELECT t.*,a.test_account,m.role FROM sync_tokens t
+        `SELECT t.*,a.test_account,m.role,m.membership_status AS "membershipStatus" FROM sync_tokens t
          JOIN accounts a ON a.id=t.account_id
          JOIN memberships m ON m.account_id=t.account_id AND m.guild_id=t.guild_id
-         WHERE t.id=$1 AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp() AND m.active=true
+         WHERE t.id=$1 AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp() AND m.active=true AND m.membership_status='guild'
          FOR UPDATE OF t`,
         [claims.jti]
       );
@@ -2664,9 +2680,10 @@ export async function handleSync(request, address) {
     // Lock guilds FIRST, then re-read memberships and account_characters under the lock.
     const guild = (await db.query('SELECT id,name,display_name,realm,region,motd_text,motd_updated_at,motd_updated_by,guild_info_text,guild_info_updated_at,guild_info_updated_by,roster_captured_at,guild_meta_captured_at,blizzard_guild_id FROM guilds WHERE id=$1 FOR UPDATE',[activeGuildId])).rows[0];
     need(guild,'Guild not found.',404);
-    const member = (await db.query('SELECT role FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true FOR SHARE',[account.id,activeGuildId])).rows[0];
-    need(member,'Your guild access has ended.',403);
+    const member = (await db.query("SELECT role, membership_status AS \"membershipStatus\" FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true AND membership_status='guild' FOR SHARE",[account.id,activeGuildId])).rows[0];
+    need(member,'Addon sync requires an active character in the guild.',403);
     account.role = member.role;
+    account.membershipStatus = member.membershipStatus || 'guild';
     const acctChars = (await db.query(`SELECT id,name,realm,region,level,guild_slug AS "guildSlug",guild_id AS "guildId",guild_rank AS "guildRank",guild_rank_index AS "guildRankIndex",is_main AS "isMain",verified FROM account_characters WHERE account_id=$1`,[account.id])).rows;
     const guildState = await loadGuildState(db, guild.id, guild, { includeRequests: false });
     const activeGuildSlug = guild.id.startsWith('bnet:') ? guild.id.split(':').slice(2).join(':') : null;
@@ -2761,9 +2778,10 @@ export async function handleGuildLogoUpload(request) {
     need(activeGuildId,'Select a Guild Master character before uploading a guild logo.',403);
     const guild = (await db.query('SELECT id,name,display_name,realm,region,motd_text,motd_updated_at,motd_updated_by,guild_info_text,guild_info_updated_at,guild_info_updated_by,roster_captured_at,guild_meta_captured_at,blizzard_guild_id FROM guilds WHERE id=$1 FOR UPDATE',[activeGuildId])).rows[0];
     need(guild,'Guild not found.',404);
-    const member = (await db.query('SELECT role FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true FOR SHARE',[account.id,activeGuildId])).rows[0];
-    need(member,'Your guild access has ended.',403);
+    const member = (await db.query("SELECT role, membership_status AS \"membershipStatus\" FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true AND membership_status='guild' FOR SHARE",[account.id,activeGuildId])).rows[0];
+    need(member,'Addon sync requires an active character in the guild.',403);
     account.role = member.role;
+    account.membershipStatus = member.membershipStatus || 'guild';
     const acctChars = (await db.query(`SELECT id,name,realm,region,level,guild_slug AS "guildSlug",guild_id AS "guildId",guild_rank AS "guildRank",guild_rank_index AS "guildRankIndex",is_main AS "isMain",verified FROM account_characters WHERE account_id=$1`,[account.id])).rows;
     const guildState = await loadGuildState(db, guild.id, guild, { includeRequests: false });
     const guildChars = guildState.characters.filter(c => c.accountId === account.id && c.active !== false);

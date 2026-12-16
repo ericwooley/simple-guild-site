@@ -44,7 +44,7 @@ async function accountForCharacter(db, guildId, characterId, characterName) {
          OR (
            $4::text IS NOT NULL AND EXISTS (
              SELECT 1 FROM account_characters ac
-             WHERE ac.account_id=a.id AND ac.verified=true AND ac.guild_slug=$4
+             WHERE ac.account_id=a.id AND ac.verified=true
                AND ($5::text IS NULL OR ac.region=$5)
                AND (ac.id=$2 OR ($3 <> '' AND lower(btrim(ac.name))=$3))
            )
@@ -75,7 +75,7 @@ async function bankApproverAccounts(db, guildId, _state, excludeAccountId = null
     `SELECT DISTINCT a.id, a.email, a.email_verified AS "emailVerified", a.email_opted_out AS "emailOptedOut", a.battle_tag AS "battleTag"
      FROM memberships m
      JOIN accounts a ON a.id=m.account_id
-     WHERE m.guild_id=$1 AND m.active=true
+     WHERE m.guild_id=$1 AND m.active=true AND m.membership_status='guild'
        AND ($2::text IS NULL OR a.id <> $2)
        AND (
          (
@@ -142,8 +142,8 @@ async function resolveAccountGuildIdentity(db, guildId, characterId, characterNa
   )).rows;
   const acRows = guildSlug
     ? (await db.query(
-        `SELECT id, name FROM account_characters WHERE account_id=$1 AND verified=true AND guild_slug=$2 AND ($3::text IS NULL OR region=$3)`,
-        [acct.id, guildSlug, region]
+        `SELECT id, name FROM account_characters WHERE account_id=$1 AND verified=true AND ($2::text IS NULL OR region=$2)`,
+        [acct.id, region]
       )).rows
     : [];
   const allChars = [...gcRows, ...acRows];

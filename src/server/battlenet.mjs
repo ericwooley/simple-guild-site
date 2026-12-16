@@ -402,7 +402,9 @@ export async function syncBattleNetGuildMembership(db, accountId, region, charac
     `SELECT guild_id FROM memberships WHERE account_id=$1 AND guild_id LIKE 'bnet:%' AND active=true`,
     [accountId]
   )).rows;
+  const existingMemSet = new Set(existingMemRows.map(r => r.guild_id));
   const departedGuildIds = existingMemRows.map(r => r.guild_id).filter(gid => !activeGuildSet.has(gid));
+  const allAcctCharIds = new Set(characters.map(c => c.id));
   const now = new Date().toISOString();
   const allAffectedGuildIds = [...new Set([...activeGuildIds, ...departedGuildIds, ...rosterGuildIds])].sort();
   for (const guildRowId of allAffectedGuildIds) {
@@ -464,8 +466,20 @@ export async function syncBattleNetGuildMembership(db, accountId, region, charac
 
     if (guildFresh) {
       if (!isActiveGuild || !matching.length) {
-        // Deactivate membership both when departing the slug AND when the account's characters moved to a different Blizzard guild ID sharing the slug.
-        await db.query(`UPDATE memberships SET active=false, role='member', primary_character_id=NULL WHERE account_id=$1 AND guild_id=$2`,[accountId,guildRowId]);
+        const isSameSlugMismatch = allMatching.length > 0 && !matching.length;
+        if (existingMemSet.has(guildRowId) && !isSameSlugMismatch && !ambiguousUnbound) {
+          // Genuine departure / graduation: retain community alumni access and primary character binding,
+          // while immediately revoking any elevated guild role.
+          await db.query(
+            `UPDATE memberships
+             SET active=true, role='member', membership_status='alumni', graduated_at=COALESCE(graduated_at, now())
+             WHERE account_id=$1 AND guild_id=$2 AND active=true`,
+            [accountId, guildRowId]
+          );
+        } else {
+          // Deactivate membership when characters moved to a different Blizzard guild ID sharing the slug.
+          await db.query(`UPDATE memberships SET active=false, role='member', primary_character_id=NULL WHERE account_id=$1 AND guild_id=$2`,[accountId,guildRowId]);
+        }
         for (const existingChar of state.characters) {
           if (existingChar.accountId === accountId) {
             existingChar.active = false;
@@ -476,8 +490,8 @@ export async function syncBattleNetGuildMembership(db, accountId, region, charac
         await db.query('UPDATE guilds SET name=$2, realm=$3, blizzard_guild_id=COALESCE(blizzard_guild_id, $4) WHERE id=$1', [guildRowId, guildName, guildRealm, effectiveBnetGuildId]);
         const role = matching.some(c => c.guildRankIndex === 0) ? 'owner' : 'member';
         await db.query(
-          `INSERT INTO memberships(account_id,guild_id,role,active) VALUES($1,$2,$3,true)
-           ON CONFLICT(account_id,guild_id) DO UPDATE SET role=excluded.role,active=true`,
+          `INSERT INTO memberships(account_id,guild_id,role,active,membership_status) VALUES($1,$2,$3,true,'guild')
+           ON CONFLICT(account_id,guild_id) DO UPDATE SET role=excluded.role,active=true,membership_status='guild'`,
           [accountId,guildRowId,role]
         );
       }
@@ -581,13 +595,27 @@ export async function syncBattleNetGuildMembership(db, accountId, region, charac
           [otherAccountId, guildSlug, region, rosterGuildId]
         )).rows;
         if (!remaining.length) {
-          await db.query(`UPDATE memberships SET active=false, role='member', primary_character_id=NULL WHERE account_id=$1 AND guild_id=$2`, [otherAccountId, guildRowId]);
+          await db.query(
+            `UPDATE memberships
+             SET role='member', membership_status='alumni', graduated_at=COALESCE(graduated_at, now())
+             WHERE account_id=$1 AND guild_id=$2 AND active=true`,
+            [otherAccountId, guildRowId]
+          );
         } else {
           const otherRole = remaining.some(r => r.guildRankIndex === 0) ? 'owner' : 'member';
-          const remainingIds = remaining.map(r => r.id);
+          // Preserve primary_character_id as long as it remains a verified character on the account (even if graduated).
           await db.query(
-            `UPDATE memberships SET role=$3, primary_character_id=CASE WHEN primary_character_id = ANY($4::text[]) THEN primary_character_id ELSE NULL END WHERE account_id=$1 AND guild_id=$2`,
-            [otherAccountId, guildRowId, otherRole, remainingIds]
+            `UPDATE memberships
+             SET role=$3,
+                 membership_status='guild',
+                 primary_character_id=CASE
+                   WHEN primary_character_id IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM account_characters ac WHERE ac.id = memberships.primary_character_id AND ac.account_id = $1 AND ac.verified = true
+                   ) THEN primary_character_id
+                   ELSE NULL
+                 END
+             WHERE account_id=$1 AND guild_id=$2 AND active=true`,
+            [otherAccountId, guildRowId, otherRole]
           );
         }
       }
@@ -602,10 +630,11 @@ export async function syncBattleNetGuildMembership(db, accountId, region, charac
           existingChar.verified = false;
         }
       }
+      // Preserve primary_character_id as long as that character still belongs to this account (even if graduated).
       await db.query(
         `UPDATE memberships SET primary_character_id = NULL
          WHERE account_id=$1 AND guild_id=$2 AND primary_character_id IS NOT NULL AND NOT (primary_character_id = ANY($3::text[]))`,
-        [accountId, guildRowId, [...confirmedIds]]
+        [accountId, guildRowId, [...allAcctCharIds]]
       );
       const fetchObsIso = fetchStartedAt instanceof Date ? fetchStartedAt.toISOString() : now;
       const fetchObsMs = fetchStartedAt instanceof Date ? fetchStartedAt.getTime() : Date.now();
