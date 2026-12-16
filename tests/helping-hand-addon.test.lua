@@ -330,9 +330,14 @@ env.DEFAULT_CHAT_FRAME = {
 }
 assert(type(H.DIRECTION_ANNOUNCEMENTS) == "table" and #H.DIRECTION_ANNOUNCEMENTS == 5, "Expected 5 direction announcement presets")
 for i, preset in ipairs(H.DIRECTION_ANNOUNCEMENTS) do
-    assert(type(preset.text) == "string" and #preset.text > 0, "Preset " .. i .. " must have text")
-    assert(#("/g " .. preset.text) <= 255, "Preset " .. i .. " exceeds 255-byte WoW macro limit")
+    local rendered = H.RenderAnnouncementText(preset)
+    assert(type(rendered) == "string" and #rendered > 0, "Preset " .. i .. " must have rendered text")
+    assert(#rendered <= 255, "Preset " .. i .. " exceeds 255-byte WoW chat limit (" .. tostring(#rendered) .. ")")
 end
+local defaultCommunityLink = H.CommunityInviteLink()
+assert(defaultCommunityLink:find("|HclubTicket:5ppRYE5ieN5|h", 1, true) ~= nil, "Community invite link must include clubTicket:5ppRYE5ieN5")
+assert(H.RenderAnnouncementText(H.DIRECTION_ANNOUNCEMENTS[3]):find(defaultCommunityLink, 1, true) ~= nil, "Community & bank preset should embed clickable link")
+assert(H.RenderAnnouncementText(H.DIRECTION_ANNOUNCEMENTS[4]):find(defaultCommunityLink, 1, true) ~= nil, "Site & invite preset should embed clickable link")
 
 -- Opening window with no synced composer data creates checkboxes + Clear/Defaults buttons
 env.HelpingHand_SyncedRecap = nil
@@ -434,24 +439,36 @@ sentGuildMsgs = {}
 assert(H.PostComposed(false) == true)
 assert(#sentGuildMsgs == 6, "Expected prefix + direction + recap + separator + leaderboard + postfix, got " .. tostring(#sentGuildMsgs))
 assert(sentGuildMsgs[1].msg == "Hello guild!")
-assert(sentGuildMsgs[2].msg == H.DIRECTION_ANNOUNCEMENTS[3].text)
+assert(sentGuildMsgs[2].msg == H.RenderAnnouncementText(H.DIRECTION_ANNOUNCEMENTS[3]))
+assert(sentGuildMsgs[2].msg:find("|HclubTicket:5ppRYE5ieN5|h", 1, true) ~= nil, "sanitizeChat must preserve valid clubTicket hyperlink")
 assert(sentGuildMsgs[3].msg == "7d recap line")
 assert(sentGuildMsgs[4].msg == "--- === ---")
 assert(sentGuildMsgs[5].msg == "Top helper")
 assert(sentGuildMsgs[6].msg == "Visit bandofthehelpinghand.com")
 
--- /hh announce default posts the 3-part transition announcement; /hh announce payout posts payout only; preview prints without sending
+-- /hh announce default posts the 4-part transition announcement (including clickable community link); /hh announce payout posts payout only; preview prints without sending
 sentGuildMsgs = {}
 chatPreviewMsgs = {}
 H.Toggle("announce")
-assert(#sentGuildMsgs == 3, "/hh announce should post 3-part transition message")
-assert(sentGuildMsgs[1].msg == H.DIRECTION_ANNOUNCEMENTS[1].text)
-assert(sentGuildMsgs[2].msg == H.DIRECTION_ANNOUNCEMENTS[2].text)
-assert(sentGuildMsgs[3].msg == H.DIRECTION_ANNOUNCEMENTS[5].text)
+assert(#sentGuildMsgs == 4, "/hh announce should post 4-part transition message")
+assert(sentGuildMsgs[1].msg == H.RenderAnnouncementText(H.DIRECTION_ANNOUNCEMENTS[1]))
+assert(sentGuildMsgs[2].msg == H.RenderAnnouncementText(H.DIRECTION_ANNOUNCEMENTS[2]))
+assert(sentGuildMsgs[3].msg == H.RenderAnnouncementText(H.DIRECTION_ANNOUNCEMENTS[4]))
+assert(sentGuildMsgs[3].msg:find("|HclubTicket:5ppRYE5ieN5|h", 1, true) ~= nil)
+assert(sentGuildMsgs[4].msg == H.RenderAnnouncementText(H.DIRECTION_ANNOUNCEMENTS[5]))
+
+-- Verify Blizzard's GetClubTicketLink is preferred when available
+env.GetClubTicketLink = function(ticketId, name)
+    return "|cffffd200|HclubTicket:" .. ticketId .. "|h[Club: " .. name .. "]|h|r"
+end
+sentGuildMsgs = {}
+H.Toggle("announce link")
+assert(#sentGuildMsgs == 1 and sentGuildMsgs[1].msg:find("|HclubTicket:5ppRYE5ieN5|h[Club: Band of the Helping Hand]|h|r", 1, true) ~= nil)
+env.GetClubTicketLink = nil
 
 sentGuildMsgs = {}
 H.Toggle("announce payout")
-assert(#sentGuildMsgs == 1 and sentGuildMsgs[1].msg == H.DIRECTION_ANNOUNCEMENTS[5].text)
+assert(#sentGuildMsgs == 1 and sentGuildMsgs[1].msg == H.RenderAnnouncementText(H.DIRECTION_ANNOUNCEMENTS[5]))
 
 sentGuildMsgs = {}
 chatPreviewMsgs = {}

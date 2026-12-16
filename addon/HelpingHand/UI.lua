@@ -19,6 +19,34 @@ local PERIOD_OPTIONS = {
     { key = "0", label = "All" },
 }
 
+local COMMUNITY_TICKET_ID = "5ppRYE5ieN5"
+local COMMUNITY_NAME = "Band of the Helping Hand"
+
+function H.CommunityInviteLink()
+    local clubType = (Enum and Enum.ClubType and Enum.ClubType.Character) or 1
+    if type(GetClubTicketLink) == "function" then
+        local ok, link = pcall(GetClubTicketLink, COMMUNITY_TICKET_ID, COMMUNITY_NAME, clubType)
+        if ok and type(link) == "string" and link ~= "" then
+            return link
+        end
+    end
+    local labelText = "Join: " .. COMMUNITY_NAME
+    if type(CLUB_INVITE_HYPERLINK_TEXT) == "string" and CLUB_INVITE_HYPERLINK_TEXT:find("%s", 1, true) then
+        local okFmt, formatted = pcall(string.format, CLUB_INVITE_HYPERLINK_TEXT, COMMUNITY_NAME)
+        if okFmt and type(formatted) == "string" and formatted ~= "" then
+            labelText = formatted
+        end
+    end
+    if LinkUtil and type(LinkUtil.FormatLink) == "function" then
+        local ok, link = pcall(LinkUtil.FormatLink, "clubTicket", "[" .. labelText .. "]", COMMUNITY_TICKET_ID)
+        if ok and type(link) == "string" and link ~= "" then
+            if link:sub(1, 2) == "|c" then return link end
+            return "|cffffd200" .. link .. "|r"
+        end
+    end
+    return "|cffffd200|HclubTicket:" .. COMMUNITY_TICKET_ID .. "|h[" .. labelText .. "]|h|r"
+end
+
 local DIRECTION_ANNOUNCEMENTS = {
     {
         key = "includeDirectionIntro",
@@ -42,15 +70,15 @@ local DIRECTION_ANNOUNCEMENTS = {
         aliases = { "3", "reminder", "community", "bank" },
         label = "Community & bank",
         title = "Community & Bank Reminder",
-        text = "Reminder: Graduate from the guild, not the community! We're here for leveling, quests, dungeons, and mentorship. Join our in-game Community on your main & alts so we stay connected after 60. Take what you need from the bank - no strings attached!",
+        text = "Reminder: Graduate from the guild, not the community! Level, ask for help, use the bank (no strings attached!), and join our Community on main & alts: {{communityLink}}",
     },
     {
         key = "includeDirectionInvite",
         short = "invite",
-        aliases = { "4", "invite", "site", "web" },
+        aliases = { "4", "invite", "site", "web", "link" },
         label = "Site & invite",
-        title = "Website & Invite Callout",
-        text = "New direction: Band of the Helping Hand is a leveling & mentorship community! Level up, use the bank, and at 60 join any endgame guild while staying in our in-game Community (ask for an invite!). Details: bandofthehelpinghand.com",
+        title = "Community Link & Website",
+        text = "Join our in-game Community on your main & alts so we stay connected even after 60: {{communityLink}} - Site: bandofthehelpinghand.com",
     },
     {
         key = "includeDirectionPayout",
@@ -62,7 +90,17 @@ local DIRECTION_ANNOUNCEMENTS = {
     },
 }
 
+local function renderAnnouncementText(preset)
+    local raw = type(preset) == "table" and tostring(preset.text or "") or tostring(preset or "")
+    if raw:find("{{communityLink}}", 1, true) then
+        local link = H.CommunityInviteLink()
+        raw = raw:gsub("{{communityLink}}", function() return link end)
+    end
+    return raw
+end
+
 H.DIRECTION_ANNOUNCEMENTS = DIRECTION_ANNOUNCEMENTS
+H.RenderAnnouncementText = renderAnnouncementText
 
 local function printLocal(msg)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
@@ -183,7 +221,7 @@ local function selectedAnnouncementLines(st)
     local out = {}
     for _, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
         if st[preset.key] then
-            table.insert(out, preset.text)
+            table.insert(out, renderAnnouncementText(preset))
         end
     end
     return out
@@ -193,15 +231,16 @@ local function resolveAnnouncementLines(which)
     local token = type(which) == "string" and which:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
     if token == "" or token == "transition" or token == "all" then
         return {
-            DIRECTION_ANNOUNCEMENTS[1].text,
-            DIRECTION_ANNOUNCEMENTS[2].text,
-            DIRECTION_ANNOUNCEMENTS[5].text,
+            renderAnnouncementText(DIRECTION_ANNOUNCEMENTS[1]),
+            renderAnnouncementText(DIRECTION_ANNOUNCEMENTS[2]),
+            renderAnnouncementText(DIRECTION_ANNOUNCEMENTS[4]),
+            renderAnnouncementText(DIRECTION_ANNOUNCEMENTS[5]),
         }, "New Direction Announcement"
     end
     for _, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
         for _, alias in ipairs(preset.aliases) do
             if token == alias then
-                return { preset.text }, preset.title
+                return { renderAnnouncementText(preset) }, preset.title
             end
         end
     end
@@ -287,8 +326,18 @@ local function postLines(lines, labelText, previewOnly)
     end
     local function sanitizeChat(raw)
         local s = tostring(raw or "")
+        local preserved = {}
+        local function stash(match)
+            preserved[#preserved + 1] = match
+            return "\1HH_LINK_" .. tostring(#preserved) .. "\2"
+        end
+        s = s:gsub("|c%x%x%x%x%x%x%x%x|HclubTicket:[^|\r\n]+|h%[[^|\r\n]+%]|h|r", stash)
+        s = s:gsub("|HclubTicket:[^|\r\n]+|h%[[^|\r\n]+%]|h", stash)
         s = s:gsub("%s*|%s*", " - ")
         s = s:gsub("|", "/")
+        s = s:gsub("\1HH_LINK_(%d+)\2", function(idx)
+            return preserved[tonumber(idx)] or ""
+        end)
         return s
     end
     local function sendOne(msgText)
@@ -801,7 +850,9 @@ local function renderTab(name)
             announceCheckboxes[idx] = makeCheckbox(content, pos.x, pos.y, preset.label, st[preset.key], function(v)
                 st[preset.key] = v
                 refreshPreview()
-            end, sectionTooltip(preset.title, { preset.text }))
+            end, function(tip)
+                sectionTooltip(preset.title, { renderAnnouncementText(preset) })(tip)
+            end)
         end
 
         clearBtn:SetScript("OnClick", function()
