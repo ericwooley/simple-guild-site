@@ -15,6 +15,8 @@ const selectedProfession = Astro.url.searchParams.get('profession')?.trim() || '
 const minSkillParam = Astro.url.searchParams.get('minSkill')?.trim() || '';
 const minSkill = minSkillParam && /^\d+$/.test(minSkillParam) ? Number(minSkillParam) : 0;
 const selectedRank = Astro.url.searchParams.get('rank')?.trim() || '';
+const rawStatus = Astro.url.searchParams.get('status')?.trim() || '';
+const selectedStatus = rawStatus === 'guild' || rawStatus === 'alumni' ? rawStatus : '';
 const minLevelParam = Astro.url.searchParams.get('minLevel')?.trim() || '';
 const minLevel = minLevelParam && /^\d+$/.test(minLevelParam) ? Number(minLevelParam) : 0;
 const maxLevelParam = Astro.url.searchParams.get('maxLevel')?.trim() || '';
@@ -26,6 +28,7 @@ const profColumns = professionColumnList(professionNames);
 const isProfVisibleDefault = (name: string) => Boolean(selectedProfession) && selectedProfession === name;
 const defaultVisibleProfCount = profColumns.filter(isProfVisibleDefault).length;
 const rankNames = [...new Set(roster.map(m => m.guildRank).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
+const hasGraduates = roster.some(m => m.isGraduate);
 
 const skillFor = (member: { professions?: Array<{ name: string; rank: number | null }> }, profName: string) =>
   (member.professions ?? []).find(p => p.name === profName)?.rank ?? 0;
@@ -36,19 +39,22 @@ const profEntryFor = (member: { professions?: Array<{ name: string; rank: number
 const members = roster
   .filter(member => {
     const profs = member.professions ?? [];
-    const haystack = `${member.name} ${member.className || ''} ${member.guildRank || ''} ${member.titles.join(' ')} ${profs.map(p => p.name).join(' ')}`.toLowerCase();
+    const haystack = `${member.name} ${member.className || ''} ${member.guildRank || ''} ${member.currentGuildName || ''} ${member.primaryCharacter?.name || ''} ${member.titles.join(' ')} ${profs.map(p => p.name).join(' ')}`.toLowerCase();
     const matchesProfession = !selectedProfession || profs.some(p => p.name === selectedProfession && (!minSkill || (p.rank ?? 0) >= minSkill));
     const matchesSkillOnly = selectedProfession || !minSkill || profs.some(p => (p.rank ?? 0) >= minSkill);
+    const matchesStatus = !selectedStatus
+      || (selectedStatus === 'alumni' ? Boolean(member.isGraduate) : !member.isGraduate);
     return haystack.includes(query)
       && matchesProfession
       && matchesSkillOnly
+      && matchesStatus
       && (!selectedRank || member.guildRank === selectedRank)
       && (!minLevel || (member.level ?? 0) >= minLevel)
       && (!maxLevel || (member.level !== null && member.level !== undefined && member.level <= maxLevel));
   })
   .sort((a, b) => {
     if (sortBy === 'reputation') {
-      const diff = (b.reputationCount ?? 0) - (a.reputationCount ?? 0);
+      const diff = (b.accountReputationCount ?? b.reputationCount ?? 0) - (a.accountReputationCount ?? a.reputationCount ?? 0);
       if (diff !== 0) return diff;
     }
     if (sortBy === 'level') {
@@ -76,6 +82,7 @@ const pageUrl = (p: number) => {
   if (selectedProfession) params.set('profession', selectedProfession);
   if (minSkill) params.set('minSkill', String(minSkill));
   if (selectedRank) params.set('rank', selectedRank);
+  if (selectedStatus) params.set('status', selectedStatus);
   if (minLevel) params.set('minLevel', String(minLevel));
   if (maxLevel) params.set('maxLevel', String(maxLevel));
   if (p > 1) params.set('page', String(p));
@@ -109,6 +116,15 @@ const pageUrl = (p: number) => {
           {rankNames.map(name => <option value={name} selected={selectedRank === name}>{name}</option>)}
         </select>
       </label>
+      {hasGraduates && (
+        <label>Status
+          <select name="status">
+            <option value="">All community</option>
+            <option value="guild" selected={selectedStatus === 'guild'}>In guild</option>
+            <option value="alumni" selected={selectedStatus === 'alumni'}>Graduates</option>
+          </select>
+        </label>
+      )}
       <label class="level-range-field">Level min<input name="minLevel" type="number" min="1" max="60" step="1" value={minLevel || ''} placeholder="1" /></label>
       <label class="level-range-field">Level max<input name="maxLevel" type="number" min="1" max="60" step="1" value={maxLevel || ''} placeholder="60" /></label>
       <a class="text-link" href="/roster">Clear</a>
@@ -143,16 +159,18 @@ const pageUrl = (p: number) => {
           <button type="button" class="sort-header" data-sort-col="1" data-sort-type="text">Character</button>
           <button type="button" class="sort-header" data-sort-col="2" data-sort-type="num" data-sort-default="asc">Rank</button>
           <button type="button" class="sort-header" data-sort-col="3" data-sort-type="num">Rep</button>
-          <button type="button" class="sort-header" data-sort-col="4" data-sort-type="num">Contribution</button>
           {profColumns.map((profName, idx) => (
-            <button type="button" class="sort-header" data-sort-col={String(5 + idx)} data-sort-type="num" data-prof-col={profName} hidden={!isProfVisibleDefault(profName)}>{profName}</button>
+            <button type="button" class="sort-header" data-sort-col={String(4 + idx)} data-sort-type="num" data-prof-col={profName} hidden={!isProfVisibleDefault(profName)}>{profName}</button>
           ))}
         </div>
       )}
       {pageMembers.map(member => {
+        const displayRepCount = member.accountReputationCount ?? member.reputationCount ?? 0;
+        const displayRepLabel = member.accountReputation?.label ?? member.reputation?.label ?? 'Neutral (0)';
+        const displayRepClass = member.profileBadge?.repQualityClass || member.reputationQualityClass || 'quality-poor';
         const profSortAttrs = Object.fromEntries(profColumns.map((profName, idx) => {
           const entry = profEntryFor(member, profName);
-          return [`data-s${5 + idx}`, entry && entry.rank !== null ? String(entry.rank) : ''];
+          return [`data-s${4 + idx}`, entry && entry.rank !== null ? String(entry.rank) : ''];
         }));
         return (
         <details
@@ -160,9 +178,8 @@ const pageUrl = (p: number) => {
           data-s-name={member.name}
           data-s0={member.level ?? ''}
           data-s1={member.name}
-          data-s2={member.guildRankIndex ?? ''}
-          data-s3={member.reputationCount ?? 0}
-          data-s4={member.donatedCopper ?? 0}
+          data-s2={member.guildRankIndex ?? 99}
+          data-s3={displayRepCount}
           {...profSortAttrs}
         >
           <summary class="roster-summary roster-summary-table roster-table-roster">
@@ -173,11 +190,12 @@ const pageUrl = (p: number) => {
               )}
               <strong class="roster-name">{member.name}</strong><ProfileStatsBadge badge={member.profileBadge} />
               {member.className && <span class="roster-meta">{member.className}</span>}
+              {member.primaryCharacter && <span class="roster-meta">Alt of {member.primaryCharacter.name}</span>}
+              {member.isGraduate && <span class="badge">Graduate</span>}
               {member.titles.map(title => <span class="badge">{title}</span>)}
             </div>
-            <span class={`roster-cell ${member.guildRank ? rankQualityClass(member.guildRankIndex) : 'roster-cell-muted'}`}>{member.guildRank || 'Unknown'}</span>
-            <span class={`roster-cell rep-tag ${member.reputationQualityClass || 'quality-poor'}`} title={`${member.helpingPoints ?? 0} helping pts · ${member.donationPoints ?? 0} donation pts`}>{member.reputation?.label ?? 'Neutral (0)'}</span>
-            <span class={`roster-cell ${(member.donatedCopper ?? 0) > 0 ? (member.donatedQualityClass || 'donation-value') : 'roster-cell-muted'}`}>{member.donatedFormatted ?? '0c'}</span>
+            <span class={`roster-cell ${member.isGraduate ? 'quality-rare' : member.guildRank ? rankQualityClass(member.guildRankIndex) : 'roster-cell-muted'}`}>{member.guildRank || 'Unknown'}</span>
+            <span class={`roster-cell rep-tag ${displayRepClass}`}>{displayRepLabel}</span>
             {profColumns.map(profName => {
               const entry = profEntryFor(member, profName);
               const learned = Boolean(entry);
@@ -195,11 +213,17 @@ const pageUrl = (p: number) => {
             <dl>
               <div><dt>Character</dt><dd><span class={member.level ? levelQualityClass(member.level) : ''}>{[member.level ? `Level ${member.level}` : null, member.className].filter(Boolean).join(' ') || 'Unknown'}</span></dd></div>
               <div><dt>Realm</dt><dd>{member.realm}</dd></div>
-              <div><dt>Guild rank</dt><dd><span class={member.guildRank ? rankQualityClass(member.guildRankIndex) : ''}>{member.guildRank || 'Unknown'}</span></dd></div>
-              <div><dt>Guild reputation</dt><dd><span class={`rep-tag ${member.reputationQualityClass || 'quality-poor'}`}>{member.reputation?.label ?? 'Neutral (0)'}</span>{member.reputationCount ? ` (${member.helpingPoints ?? 0} helping · ${member.donationPoints ?? 0} donation)` : ''}</dd></div>
-              <div><dt>Bank contribution</dt><dd><span class={(member.donatedCopper ?? 0) > 0 ? (member.donatedQualityClass || 'donation-value') : ''}>{member.donatedFormatted ?? '0c'}</span>{member.donationCount ? ` (${member.donationCount} ${member.donationCount === 1 ? 'contribution' : 'contributions'})` : ''}</dd></div>
+              <div><dt>{member.isGraduate ? 'Community status' : 'Guild rank'}</dt><dd><span class={member.isGraduate ? 'quality-rare' : member.guildRank ? rankQualityClass(member.guildRankIndex) : ''}>{member.guildRank || 'Unknown'}</span></dd></div>
+              {member.isGraduate && member.currentGuildName && (
+                <div><dt>Current guild</dt><dd>{member.currentGuildName}</dd></div>
+              )}
+              {member.primaryCharacter && (
+                <div><dt>Primary character</dt><dd><a class="profile-link" href={`/character/${encodeURIComponent(member.primaryCharacter.id)}`}>{member.primaryCharacter.name}</a></dd></div>
+              )}
+              <div><dt>Community honor</dt><dd><span class={`rep-tag ${displayRepClass}`}>{displayRepLabel}</span></dd></div>
               {canViewLedger && (
                 <>
+                  <div><dt>Bank contribution</dt><dd><span class={(member.donatedCopper ?? 0) > 0 ? (member.donatedQualityClass || 'donation-value') : ''}>{member.donatedFormatted ?? '0c'}</span>{member.donationCount ? ` (${member.donationCount} ${member.donationCount === 1 ? 'contribution' : 'contributions'})` : ''}</dd></div>
                   <div><dt>Bank withdrawn</dt><dd><span class={(member.withdrawnCopper ?? 0) > 0 ? 'withdraw-value' : ''}>{member.withdrawnFormatted ?? '0c'}</span>{member.withdrawnCount ? ` (${member.withdrawnCount})` : ''}</dd></div>
                   <div><dt>Net contribution</dt><dd><span class={(member.netContributionCopper ?? 0) < 0 ? 'withdraw-value' : (member.netContributionCopper ?? 0) > 0 ? 'donation-value' : ''}>{member.netContributionFormatted ?? '0c'}</span></dd></div>
                 </>

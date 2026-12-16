@@ -97,22 +97,6 @@ export function buildActivityHighlights(activityFeed, {
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 5);
 
-  const donorTotals = new Map();
-  let totalDonatedCopper = 0;
-  for (const d of donations) {
-    const name = String(d.actorName || '').trim();
-    const copper = Number(d.totalVendorCopper ?? d.moneyCopper ?? 0) || 0;
-    totalDonatedCopper += copper;
-    if (!name) continue;
-    const prev = donorTotals.get(name) ?? { copper: 0, count: 0 };
-    prev.copper += copper;
-    prev.count += 1;
-    donorTotals.set(name, prev);
-  }
-  const topDonors = [...donorTotals.entries()]
-    .sort((a, b) => b[1].copper - a[1].copper || b[1].count - a[1].count || a[0].localeCompare(b[0]))
-    .slice(0, 5);
-
   const lines = [`**${guildName} — Activity Highlights (${periodLabel})**`];
   if (!commendations.length && !donations.length) {
     lines.push('No thank-you notes or guild bank donations recorded in this period.');
@@ -121,23 +105,13 @@ export function buildActivityHighlights(activityFeed, {
 
   lines.push(`• Helping hands: ${commendations.length} ${commendations.length === 1 ? 'thank-you note' : 'thank-you notes'}`);
   if (donations.length) {
-    const valPart = totalDonatedCopper > 0 ? ` (${formatCopper(totalDonatedCopper)})` : '';
-    lines.push(`• Guild bank donations: ${donations.length} ${donations.length === 1 ? 'donation' : 'donations'}${valPart}`);
+    lines.push(`• Guild bank support: ${donations.length} ${donations.length === 1 ? 'contribution' : 'contributions'}`);
   }
 
   if (topHelpers.length) {
-    lines.push('', '**Top Helpers**');
+    lines.push('', '**Helping Hands**');
     for (const [name, count] of topHelpers) {
       lines.push(`• ${name} — ${count} ${count === 1 ? 'thank-you' : 'thank-yous'}`);
-    }
-  }
-
-  if (topDonors.length) {
-    lines.push('', '**Top Donors**');
-    for (const [name, stats] of topDonors) {
-      const valueText = stats.copper > 0 ? formatCopper(stats.copper) : `${stats.count} ${stats.count === 1 ? 'donation' : 'donations'}`;
-      const suffix = stats.copper > 0 ? ` (${stats.count} ${stats.count === 1 ? 'donation' : 'donations'})` : '';
-      lines.push(`• ${name} — ${valueText}${suffix}`);
     }
   }
 
@@ -389,37 +363,17 @@ export function buildGuildChatHighlights(activityFeed, {
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 5);
 
-  const donorTotals = new Map();
-  let totalDonatedCopper = 0;
-  for (const d of donations) {
-    const name = String(d.actorName || '').trim();
-    const copper = Number(d.totalVendorCopper ?? d.moneyCopper ?? 0) || 0;
-    totalDonatedCopper += copper;
-    if (!name) continue;
-    const prev = donorTotals.get(name) ?? { copper: 0, count: 0 };
-    prev.copper += copper;
-    prev.count += 1;
-    donorTotals.set(name, prev);
-  }
-  const topDonors = [...donorTotals.entries()]
-    .sort((a, b) => b[1].copper - a[1].copper || b[1].count - a[1].count || a[0].localeCompare(b[0]))
-    .slice(0, 5);
-
   const segments = [];
   if (cleanPrefix) segments.push(cleanPrefix);
   const summaryParts = [];
   if (commendations.length) summaryParts.push(`${commendations.length} ${commendations.length === 1 ? 'thank-you' : 'thank-yous'}`);
   if (donations.length) {
-    const val = totalDonatedCopper > 0 ? ` (${compactChatCopper(totalDonatedCopper)})` : '';
-    summaryParts.push(`${donations.length} ${donations.length === 1 ? 'donation' : 'donations'}${val}`);
+    summaryParts.push(`${donations.length} bank ${donations.length === 1 ? 'contribution' : 'contributions'}`);
   }
   segments.push(`[${shortPeriod} Recap] ${summaryParts.join(' & ')}!`);
 
   if (topHelpers.length) {
-    segments.push(`Top helpers: ${topHelpers.map(([n, cnt]) => `${n} (${cnt})`).join(', ')}`);
-  }
-  if (topDonors.length) {
-    segments.push(`Top donors: ${topDonors.map(([n, st]) => `${n} (${st.copper > 0 ? compactChatCopper(st.copper) : `${st.count}x`})`).join(', ')}`);
+    segments.push(`Helpful hands: ${topHelpers.map(([n, cnt]) => `${n} (${cnt})`).join(', ')}`);
   }
   if (includeQuotes) {
     segments.push(...buildThankYouQuoteSegments(activityFeed, { days, nowMs, maxQuotes }));
@@ -450,7 +404,6 @@ export function buildGuildLeaderboardMessages(roster, {
         donationPoints: 0,
         reputationCount: 0,
         commendationCount: 0,
-        donatedCopper: 0,
         standingLabel: null,
         seenPrimary: false,
       };
@@ -468,7 +421,6 @@ export function buildGuildLeaderboardMessages(roster, {
     agg.donationPoints += donPts;
     agg.reputationCount += repCnt > 0 ? repCnt : (helpPts + donPts);
     agg.commendationCount += Number(m.commendationCount) || 0;
-    agg.donatedCopper += Number(m.donatedCopper) || 0;
   }
 
   const rolled = [...byPrimary.values()].map(a => {
@@ -488,13 +440,8 @@ export function buildGuildLeaderboardMessages(roster, {
     .sort((a, b) => (b.helpingPoints - a.helpingPoints) || (b.commendationCount - a.commendationCount) || a.name.localeCompare(b.name))
     .slice(0, 5);
 
-  const topDonors = rolled
-    .filter(m => m.donatedCopper > 0)
-    .sort((a, b) => (b.donatedCopper - a.donatedCopper) || a.name.localeCompare(b.name))
-    .slice(0, 5);
-
-  if (!topRep.length && !topHelpers.length && !topDonors.length) {
-    return packGuildChatMessages([`[Guild Leaderboard] No reputation, thank-yous, or bank donations recorded yet.`], { maxLen });
+  if (!topRep.length && !topHelpers.length) {
+    return packGuildChatMessages([`[Helpful Members] No honor or thank-yous recorded yet.`], { maxLen });
   }
 
   const safeLimit = Math.min(255, Math.max(80, Number(maxLen) || 250)) - 11;
@@ -515,15 +462,11 @@ export function buildGuildLeaderboardMessages(roster, {
   };
 
   if (topRep.length) {
-    pushCategory('[Guild Leaderboard] Top Reputation', topRep.map((m, i) => `#${i + 1} ${m.name} (${m.standingLabel}, ${m.reputationCount})`));
+    pushCategory('[Helpful Members] Standing', topRep.map((m) => `${m.name} (${m.standingLabel}, ${m.reputationCount})`));
   }
   if (!reputationOnly && topHelpers.length) {
-    const hPrefix = segments.length ? 'Top Helpers' : '[Guild Leaderboard] Top Helpers';
-    pushCategory(hPrefix, topHelpers.map((m, i) => `#${i + 1} ${m.name} (${m.commendationCount} ${m.commendationCount === 1 ? 'thank' : 'thanks'})`));
-  }
-  if (!reputationOnly && topDonors.length) {
-    const dPrefix = segments.length ? 'Top Donors' : '[Guild Leaderboard] Top Donors';
-    pushCategory(dPrefix, topDonors.map((m, i) => `#${i + 1} ${m.name} (${compactChatCopper(m.donatedCopper)})`));
+    const hPrefix = segments.length ? 'Thanked helpers' : '[Helpful Members] Thanked helpers';
+    pushCategory(hPrefix, topHelpers.map((m) => `${m.name} (${m.commendationCount} ${m.commendationCount === 1 ? 'thank' : 'thanks'})`));
   }
 
   return packGuildChatMessages(segments, { maxLen });

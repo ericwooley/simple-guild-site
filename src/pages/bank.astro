@@ -236,7 +236,8 @@ const historyUrl = (mode: string, playerOverride?: string) =>
   bankUrl({ tab: 'history', history: mode, player: playerOverride !== undefined ? playerOverride : historyPlayer, hpage: 1 });
 const liqStatusUrl = (statusMode: string) =>
   bankUrl({ tab: 'liquidation', lstatus: statusMode, liqpage: 1 });
-const eligible = characters.filter(character => character.verified && character.guildRank);
+const isAlumni = account?.membershipStatus === 'alumni';
+const eligible = isAlumni ? [] : characters.filter(character => character.verified && character.guildRank);
 const qualityClass = (name: string | null | undefined) => name ? `quality-${name.toLowerCase()}` : '';
 const liqEmptyMessage = !bank.length
   ? 'Sync your bank character from the Helping Hand addon to populate guild bank stock.'
@@ -276,6 +277,9 @@ const liqEmptyMessage = !bank.length
     )}
   </div>
   {!account ? <SignInGate /> : <>
+    {isAlumni && (
+      <p class="notice">You are viewing the guild bank as a Graduate. Submitting item requests requires an active character in the guild.</p>
+    )}
     {bankAnalytics?.summary && (
       <div class="treasury-strip" aria-label="Guild bank treasury value">
         <div class="treasury-stat">
@@ -495,11 +499,13 @@ const liqEmptyMessage = !bank.length
                       </button>
                     );
                   }
-                  const msg = !eligible.length
-                    ? 'Requests require a verified guild character.'
-                    : requestableBanks.length === 0
-                      ? 'This stock is view only.'
-                      : 'All requestable stock is currently reserved.';
+                  const msg = isAlumni
+                    ? 'Bank requests are available to active guild characters.'
+                    : !eligible.length
+                      ? 'Requests require a verified guild character.'
+                      : requestableBanks.length === 0
+                        ? 'This stock is view only.'
+                        : 'All requestable stock is currently reserved.';
                   return <p class="notice">{msg}</p>;
                 })()}
                 {isGuildMaster && item.itemId > 0 && (

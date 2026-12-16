@@ -1,4 +1,4 @@
-HelpingHandGuild = { version = "0.3.0" }
+HelpingHandGuild = { version = "0.3.1" }
 local G = HelpingHandGuild
 
 G.COLORS = {
@@ -14,7 +14,6 @@ G.COLORS = {
 function G.Init()
     if type(HelpingHandGuildDB) ~= "table" then HelpingHandGuildDB = {} end
     if HelpingHandGuildDB.showAltMains == nil then HelpingHandGuildDB.showAltMains = true end
-    if HelpingHandGuildDB.showZeroBadges == nil then HelpingHandGuildDB.showZeroBadges = true end
     if HelpingHandGuildDB.showTooltips == nil then HelpingHandGuildDB.showTooltips = true end
     if HelpingHandGuildDB.showLiquidationTooltips == nil then HelpingHandGuildDB.showLiquidationTooltips = true end
     if HelpingHandGuildDB.showLauncherIcon == nil then HelpingHandGuildDB.showLauncherIcon = true end

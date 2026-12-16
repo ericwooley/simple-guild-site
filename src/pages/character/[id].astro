@@ -39,7 +39,8 @@ const profileCommendations = profile
       return recipients.some(r => r.characterId === profile.id || normName(r.characterName) === normName(profile.name));
     })
   : [];
-const profileReputation = profile?.reputation ?? reputationStanding(profileCommendations.length);
+const profileReputation = profile?.accountReputation ?? profile?.reputation ?? reputationStanding(profileCommendations.length);
+const profileRepClass = profile?.profileBadge?.repQualityClass || profile?.reputationQualityClass || 'quality-poor';
 const profileActivity = profile
   ? activityFeed.filter(entry => {
       if (entry.kind === 'commendation') {
@@ -122,14 +123,17 @@ const profileReviewLink = profile && guild
       <dl>
         <div><dt>Character</dt><dd><span class={profile.level ? levelQualityClass(profile.level) : ''}>{[profile.level ? `Level ${profile.level}` : null, profile.className].filter(Boolean).join(' ') || 'Unknown'}</span></dd></div>
         <div><dt>Realm</dt><dd>{profile.realm}</dd></div>
-        <div><dt>Guild rank</dt><dd><span class={profile.guildRank ? rankQualityClass(profile.guildRankIndex) : ''}>{profile.guildRank || 'Unknown'}</span></dd></div>
-        {profile.primaryCharacter && (
-          <div><dt>Primary character</dt><dd><a class="profile-link" href={`/character/${encodeURIComponent(profile.primaryCharacter.id)}`}>{profile.primaryCharacter.name}</a></dd></div>
+        <div><dt>{profile.isGraduate ? 'Community status' : 'Guild rank'}</dt><dd><span class={profile.isGraduate ? 'quality-rare' : profile.guildRank ? rankQualityClass(profile.guildRankIndex) : ''}>{profile.guildRank || 'Unknown'}</span></dd></div>
+        {profile.isGraduate && profile.currentGuildName && (
+          <div><dt>Current guild</dt><dd>{profile.currentGuildName}</dd></div>
         )}
-        <div><dt>Guild reputation</dt><dd><span class={`rep-tag ${profile.reputationQualityClass || 'quality-poor'}`}>{profileReputation.label}</span>{profileReputation.count ? ` (${profile.helpingPoints ?? 0} helping · ${profile.donationPoints ?? 0} donation)` : ''}</dd></div>
-        <div><dt>Bank contribution</dt><dd><span class={(profile.donatedCopper ?? 0) > 0 ? (profile.donatedQualityClass || 'donation-value') : ''}>{profile.donatedFormatted ?? '0c'}</span>{profile.donationCount ? ` (${profile.donationCount} ${profile.donationCount === 1 ? 'contribution' : 'contributions'})` : ''}</dd></div>
+        {profile.primaryCharacter && (
+          <div><dt>Primary character</dt><dd><a class="profile-link" href={`/character/${encodeURIComponent(profile.primaryCharacter.id)}`}>{profile.primaryCharacter.name}</a>{profile.primaryCharacter.isGraduate && <span class="badge" style="margin-left: 6px;">Graduate</span>}</dd></div>
+        )}
+        <div><dt>Community honor</dt><dd><span class={`rep-tag ${profileRepClass}`}>{profileReputation.label}</span></dd></div>
         {canManageContributions && (
           <>
+            <div><dt>Bank contribution</dt><dd><span class={(profile.donatedCopper ?? 0) > 0 ? (profile.donatedQualityClass || 'donation-value') : ''}>{profile.donatedFormatted ?? '0c'}</span>{profile.donationCount ? ` (${profile.donationCount} ${profile.donationCount === 1 ? 'contribution' : 'contributions'})` : ''}</dd></div>
             <div><dt>Bank withdrawn</dt><dd><span class={(profile.withdrawnCopper ?? 0) > 0 ? 'withdraw-value' : ''}>{profile.withdrawnFormatted ?? '0c'}</span>{profile.withdrawnCount ? ` (${profile.withdrawnCount})` : ''}</dd></div>
             <div><dt>Net contribution</dt><dd><span class={(profile.netContributionCopper ?? 0) < 0 ? 'withdraw-value' : (profile.netContributionCopper ?? 0) > 0 ? 'donation-value' : ''}>{profile.netContributionFormatted ?? '0c'}</span></dd></div>
           </>
@@ -152,11 +156,12 @@ const profileReviewLink = profile && guild
       {isOwnCharacter && guild && account?.role && (
         <div style="margin-top: 16px;">
           <ActionForm action="save-profile-plug" label="Save plug" class="stacked-form">
-            <label>Profile plug (guild members only — shown on your profile &amp; activity)<input name="plug" type="text" maxlength="160" value={account?.profilePlug || ''} placeholder="e.g., Free 10-slot bags & Leatherworking crafts — whisper me anytime!" /></label>
+            <label>Profile plug (community members — shown on your profile &amp; activity)<input name="plug" type="text" maxlength="160" value={account?.profilePlug || ''} placeholder="e.g., Free 10-slot bags & Leatherworking crafts — whisper me anytime!" /></label>
           </ActionForm>
         </div>
       )}
       <div class="badges">
+        {profile.isGraduate && <span class="badge">Graduate</span>}
         {profile.isGuildPrimary && <span class="badge">Primary</span>}
         {profile.titles.map(title => <span class="badge">{title}</span>)}
       </div>

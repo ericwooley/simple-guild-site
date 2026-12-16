@@ -370,8 +370,8 @@ progress.quality-legendary::-moz-progress-bar { background: #ff9c2a; }
 .roster-table-scroll > #roster-table[data-has-prof-cols="1"] { min-width: max(100%, calc(560px + var(--prof-cols, 0) * 128px)); }
 .roster-table-scroll > #crafters-table[data-has-prof-cols="1"] { min-width: max(100%, calc(240px + var(--prof-cols, 0) * 128px)); }
 .roster-table-scroll .roster-details { position: sticky; left: 0; max-width: 100cqi; box-sizing: border-box; }
-.roster-table-header.roster-table-roster, .roster-summary-table.roster-table-roster { grid-template-columns: 44px minmax(180px, 1.6fr) minmax(96px, 0.8fr) minmax(104px, 0.85fr) minmax(112px, 0.85fr); }
-.roster-list[data-has-prof-cols="1"] .roster-table-header.roster-table-roster, .roster-list[data-has-prof-cols="1"] .roster-summary-table.roster-table-roster { grid-template-columns: 44px minmax(180px, 1.6fr) minmax(96px, 0.8fr) minmax(104px, 0.85fr) minmax(112px, 0.85fr) repeat(var(--prof-cols, 1), minmax(128px, 0.85fr)); }
+.roster-table-header.roster-table-roster, .roster-summary-table.roster-table-roster { grid-template-columns: 44px minmax(180px, 1.6fr) minmax(96px, 0.8fr) minmax(112px, 0.9fr); }
+.roster-list[data-has-prof-cols="1"] .roster-table-header.roster-table-roster, .roster-list[data-has-prof-cols="1"] .roster-summary-table.roster-table-roster { grid-template-columns: 44px minmax(180px, 1.6fr) minmax(96px, 0.8fr) minmax(112px, 0.9fr) repeat(var(--prof-cols, 1), minmax(128px, 0.85fr)); }
 .roster-table-header.roster-table-crafters, .roster-summary-table.roster-table-crafters { grid-template-columns: minmax(180px, 1fr); }
 .roster-list[data-has-prof-cols="1"] .roster-table-header.roster-table-crafters, .roster-list[data-has-prof-cols="1"] .roster-summary-table.roster-table-crafters { grid-template-columns: minmax(200px, 1.8fr) repeat(var(--prof-cols, 1), minmax(128px, 0.85fr)); }
 .donation-value { color: #f3c969; font-variant-numeric: tabular-nums; }

@@ -687,3 +687,43 @@ assert(kitFrames.HelpingHandGuildFrame and kitFrames.HelpingHandGuildFrame:IsSho
 mmBtn.scripts.OnClick(mmBtn, "LeftButton")
 assert(kitFrames.HelpingHandGuildFrame:IsShown() == false)
 print("Kit minimap button checks passed.")
+
+-- Kit Chat.lua honor-only badge & alt main prefix checks (no gold/debt or [0 · 0g] leakage)
+local registeredFilters = {}
+kitEnv.ChatFrame_AddMessageEventFilter = function(event, fn)
+    registeredFilters[event] = fn
+end
+kitEnv.HelpingHandGuild_Data = {
+    guildName = "Band of the Helping Hand",
+    bank = {},
+    recipes = {},
+    members = {
+        { name = "Lyra Alt", main = "Lyra Crafter", rank = "Member", level = 18, rep = 45, repQ = 3, standing = "Honored", net = "-25g", netNeg = true, donated = "5g" },
+        { name = "Newbie Hero", main = "", rank = "Initiate", level = 12, rep = 0, repQ = 0, standing = "Neutral", net = "-10g", netNeg = true, donated = "" },
+        { name = "Quiet Alt", main = "Lyra Crafter", rank = "Member", level = 10, rep = 0, repQ = 0, standing = "Neutral" },
+        { name = "Lyra Crafter", main = "", rank = "Graduate", level = 60, rep = 45, repQ = 3, standing = "Honored" },
+    },
+}
+assert(loadfile(root .. "/addon/HelpingHandGuild/Chat.lua", "t", kitEnv))()
+G.Init()
+local chatFilter = registeredFilters.CHAT_MSG_GUILD
+assert(type(chatFilter) == "function", "Kit Chat.lua must register CHAT_MSG_GUILD filter")
+
+-- Alt with rolled-up honor gets (GraduatedMain) [45] with zero gold/debt numbers
+local blocked, outMsg = chatFilter(nil, "CHAT_MSG_GUILD", "Need a tank for DM!", "Lyra Alt-Realm")
+assert(blocked == false)
+assert(outMsg:find("(Lyra Crafter)", 1, true) ~= nil, "Should show graduated main name in chat prefix")
+assert(outMsg:find("45", 1, true) ~= nil, "Should show positive rolled-up honor")
+assert(outMsg:find("-25g", 1, true) == nil, "Must never show negative net debt in chat")
+assert(outMsg:find("5g", 1, true) == nil, "Must never show donated gold in chat")
+
+-- Newbie with 0 honor gets NO badge and NO 0g/-10g prefix
+local blocked2, outMsg2 = chatFilter(nil, "CHAT_MSG_GUILD", "Hello everyone!", "Newbie Hero-Realm")
+assert(blocked2 == false and outMsg2 == nil, "Zero-rep non-alt member should pass through unmodified with no [0 · 0g] or debt badge")
+
+-- Zero-rep alt still gets (MainName) alt recognition without [0] badge
+local blocked3, outMsg3 = chatFilter(nil, "CHAT_MSG_GUILD", "On my alt!", "Quiet Alt-Realm")
+assert(blocked3 == false)
+assert(outMsg3:find("(Lyra Crafter)", 1, true) ~= nil, "Zero-rep alt should still display main name")
+assert(outMsg3:find("[", 1, true) == nil, "Zero-rep alt should not render [0] badge")
+print("Kit honor-only chat badge checks passed.")

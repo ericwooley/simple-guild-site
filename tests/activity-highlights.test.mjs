@@ -21,7 +21,7 @@ test('tokenizePlugText safely splits URLs from plain text and strips trailing pu
   assert.deepEqual(jsTokens, [{ type: 'text', value: 'javascript:alert(1)' }]);
 });
 
-test('buildActivityHighlights summarizes helpers, donors, and recent thank-you notes', () => {
+test('buildActivityHighlights summarizes helpers and recent thank-you notes without donor gold rankings', () => {
   const now = Date.parse('2026-11-28T20:00:00Z');
   const feed = [
     {
@@ -60,10 +60,11 @@ test('buildActivityHighlights summarizes helpers, donors, and recent thank-you n
   });
   assert.match(out, /Band of the Helping Hand — Activity Highlights \(Last 7 days\)/);
   assert.match(out, /Helping hands: 1 thank-you note/);
-  assert.match(out, /Guild bank donations: 1 donation \(1g 50s\)/);
+  assert.match(out, /Guild bank support: 1 contribution/);
   assert.match(out, /Lyra Crafter — 1 thank-you/);
-  assert.match(out, /Roldand Redwater — 1g 50s/);
   assert.match(out, /Stranger thanked Lyra Crafter: "Crafted me a bag in Orgrimmar!"/);
+  assert.doesNotMatch(out, /Top Donors/);
+  assert.doesNotMatch(out, /1g 50s/);
   assert.doesNotMatch(out, /Alliance Auction House/);
   assert.doesNotMatch(out, /OldHelper/);
 });
@@ -189,7 +190,7 @@ test('buildGuildChatHighlights includes bank gold status, AH asset estimate, and
   assert.equal(vendorOnly[0], '/g Guild bank: ~38g est. total (28g gold + ~10g est. assets at vendor value; 46 unique)');
 });
 
-test('buildGuildLeaderboardMessages rolls up alt scores into primary and avoids truncating 5th place', () => {
+test('buildGuildLeaderboardMessages rolls up alt honor into primary without competitive ranks or gold donor totals', () => {
   const roster = [
     { id: '1', name: 'Omaron Skyflame', primaryCharacter: null, reputationCount: 200, reputation: { label: 'Friendly' }, commendationCount: 1, helpingPoints: 15, donatedCopper: 1000000 },
     { id: '2', name: 'Linda Helpinghand', primaryCharacter: { id: '1', name: 'Omaron Skyflame' }, reputationCount: 85, reputation: { label: 'Neutral' }, commendationCount: 2, helpingPoints: 30, donatedCopper: 350000 },
@@ -200,10 +201,12 @@ test('buildGuildLeaderboardMessages rolls up alt scores into primary and avoids 
   ];
   const messages = buildGuildLeaderboardMessages(roster, { formatCopper: (c) => `${Math.floor(c / 10000)}g` });
   const combined = messages.join(' ');
-  assert.ok(combined.includes('#1 Omaron Skyflame (Exalted, 285)'), 'Should roll alt rep into primary without duplicating points');
+  assert.ok(combined.includes('[Helpful Members] Standing: Omaron Skyflame (Exalted, 285)'), 'Should roll alt rep into primary without competitive rank numbers');
+  assert.ok(!combined.includes('#1'), 'Should omit competitive #1 ranking numbers');
+  assert.ok(!combined.includes('Top Donors'), 'Should omit competitive Top Donors gold rankings');
+  assert.ok(!combined.includes('135g'), 'Should not include individual gold totals');
   assert.ok(!combined.includes('285 pts'), 'Should not duplicate rep number');
-  assert.ok(combined.includes('#5 Farawynn Stormshadow'), 'Should include 5th place without truncating');
-  assert.ok(combined.includes('Omaron Skyflame (135g)'), 'Should roll alt donations into primary');
+  assert.ok(combined.includes('Farawynn Stormshadow'), 'Should include 5th recognized member without truncating');
   assert.ok(!combined.includes('Linda Helpinghand'), 'Should not list linked alt separately');
 
   // Bank alts marked isBankAlt should never be rolled into primary totals
@@ -212,8 +215,8 @@ test('buildGuildLeaderboardMessages rolls up alt scores into primary and avoids 
     { id: '99', name: 'Bank Mule', isBankAlt: true, primaryCharacter: { id: '1', name: 'Omaron Skyflame' }, reputationCount: 500, commendationCount: 10, helpingPoints: 150, donatedCopper: 9000000 },
   ];
   const bankAltCombined = buildGuildLeaderboardMessages(withBankAlt).join(' ');
-  assert.ok(bankAltCombined.includes('#1 Omaron Skyflame (Exalted, 285)'), 'Should ignore isBankAlt rep');
-  assert.ok(bankAltCombined.includes('Omaron Skyflame (135g)'), 'Should ignore isBankAlt donations');
+  assert.ok(bankAltCombined.includes('Omaron Skyflame (Exalted, 285)'), 'Should ignore isBankAlt rep');
+  assert.ok(!bankAltCombined.includes('Top Donors'), 'Should ignore donor totals');
   for (const msg of messages) {
     assert.ok(!msg.includes('|'));
     assert.ok(msg.length <= 255);
@@ -269,7 +272,7 @@ test('buildCombinedGuildUpdateMessages wraps recap + separator + leaderboard wit
   assert.equal(messages[messages.length - 1], '/g Check bandofthehelpinghand.com!');
   const sepIdx = messages.indexOf('/g --- === ---');
   assert.ok(messages.slice(1, sepIdx).join(' ').includes('[7d Recap]'));
-  assert.ok(messages.slice(sepIdx + 1, -1).join(' ').includes('[Guild Leaderboard]'));
+  assert.ok(messages.slice(sepIdx + 1, -1).join(' ').includes('[Helpful Members]'));
   for (const msg of messages) {
     assert.ok(!msg.includes('|'));
     assert.ok(msg.length <= 255);

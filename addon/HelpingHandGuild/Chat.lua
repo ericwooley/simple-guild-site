@@ -33,29 +33,11 @@ local function guildChatFilter(_, _, msg, author, ...)
         prefixParts[#prefixParts + 1] = "|cff9e9584(" .. member.main .. ")|r"
     end
 
-    local badgeParts = {}
     local rep = tonumber(member.rep) or 0
-    local hasNet = type(member.net) == "string" and member.net ~= ""
-    local hasDonated = type(member.donated) == "string" and member.donated ~= ""
-    local showZero = HelpingHandGuildDB and HelpingHandGuildDB.showZeroBadges ~= false
-
-    if rep > 0 or hasNet or hasDonated or showZero then
-        local q = rep > 0 and (type(member.repQ) == "number" and member.repQ or (STANDING_FALLBACK_Q[member.standing] or 0)) or 0
-        local hex = QUALITY_HEX[q] or QUALITY_HEX[0]
-        badgeParts[#badgeParts + 1] = "|c" .. hex .. tostring(rep) .. "|r"
-
-        if hasNet then
-            local netHex = member.netNeg and "fff08a7e" or (QUALITY_HEX[type(member.donatedQ) == "number" and member.donatedQ or 2] or "ffe6cc80")
-            badgeParts[#badgeParts + 1] = "|c" .. netHex .. member.net .. "|r"
-        elseif hasDonated then
-            local donHex = QUALITY_HEX[type(member.donatedQ) == "number" and member.donatedQ or 2] or "ffe6cc80"
-            badgeParts[#badgeParts + 1] = "|c" .. donHex .. member.donated .. "|r"
-        elseif showZero then
-            badgeParts[#badgeParts + 1] = "|c" .. QUALITY_HEX[0] .. "0g|r"
-        end
-    end
-    if #badgeParts > 0 then
-        prefixParts[#prefixParts + 1] = "|cff7c7566[|r" .. table.concat(badgeParts, "|cff7c7566 · |r") .. "|cff7c7566]|r"
+    if rep > 0 then
+        local q = type(member.repQ) == "number" and member.repQ or (STANDING_FALLBACK_Q[member.standing] or 0)
+        local hex = QUALITY_HEX[q] or QUALITY_HEX[1]
+        prefixParts[#prefixParts + 1] = "|cff7c7566[|r|c" .. hex .. tostring(rep) .. "|r|cff7c7566]|r"
     end
 
     if #prefixParts == 0 then
@@ -63,6 +45,8 @@ local function guildChatFilter(_, _, msg, author, ...)
     end
     return false, table.concat(prefixParts, " ") .. " " .. tostring(msg or ""), author, ...
 end
+
+G.GuildChatFilter = guildChatFilter
 
 local addFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
 if type(addFilter) == "function" then

@@ -185,8 +185,9 @@ local function onUnitTooltip(tooltip)
     if not member then return end
 
     local standing = member.standing or "Member"
+    local gradTag = member.rank == "Graduate" and " · Graduate" or ""
     local pts = type(member.rep) == "number" and member.rep > 0 and (" (" .. member.rep .. " pts)") or ""
-    tooltip:AddLine("|cffd4af55Helping Hand:|r |cffffffff" .. standing .. pts .. "|r")
+    tooltip:AddLine("|cffd4af55Helping Hand:|r |cffffffff" .. standing .. pts .. gradTag .. "|r")
     if member.main and member.main ~= "" and G.Norm(member.main) ~= G.Norm(name) then
         tooltip:AddLine("|cff999999Main:|r |cffe6d2a2" .. member.main .. "|r")
     end

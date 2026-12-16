@@ -40,9 +40,9 @@ local TAB_COLUMNS = {
     },
     members = {
         { key = "name", label = "Member", x = 8, width = 188, align = "LEFT", defaultDir = "asc" },
-        { key = "rank", label = "Rank / Main", x = 200, width = 148, align = "LEFT", defaultDir = "asc" },
-        { key = "net", label = "Net", x = 352, width = 76, align = "RIGHT", defaultDir = "desc" },
-        { key = "rep", label = "Rep", x = 434, width = 124, align = "RIGHT", defaultDir = "desc" },
+        { key = "rank", label = "Rank / Main", x = 200, width = 158, align = "LEFT", defaultDir = "asc" },
+        { key = "level", label = "Level", x = 362, width = 66, align = "RIGHT", defaultDir = "desc" },
+        { key = "rep", label = "Honor", x = 434, width = 124, align = "RIGHT", defaultDir = "desc" },
     },
     activity = {
         { key = "actor", label = "Member", x = 8, width = 195, align = "LEFT", defaultDir = "asc" },
@@ -91,18 +91,6 @@ local function qualityRGB(q)
     if q == 2 then return 0.12, 1.00, 0.00 end
     if q == 0 then return 0.62, 0.62, 0.62 end
     return 0.96, 0.96, 0.96
-end
-
-local function parseGoldCopper(s)
-    if type(s) ~= "string" or s == "" then return 0 end
-    local neg = s:sub(1, 1) == "-"
-    local clean = s:gsub("^[+-]", "")
-    local num, unit = clean:match("^(%d+)([gsc])$")
-    local n = tonumber(num) or 0
-    local copper = n
-    if unit == "g" then copper = n * 10000
-    elseif unit == "s" then copper = n * 100 end
-    return neg and -copper or copper
 end
 
 local function formatSyncAge(ts)
@@ -460,7 +448,6 @@ local function renderMembers(q)
                     m = m,
                     isOn = isOn,
                     sub = sub,
-                    netCopper = parseGoldCopper(m.net ~= "" and m.net or m.donated),
                 }
             end
         end
@@ -474,8 +461,8 @@ local function renderMembers(q)
             r = cmpVal((a.m.name or ""):lower(), (b.m.name or ""):lower(), desc)
         elseif st.key == "rank" then
             r = cmpVal(a.sub:lower(), b.sub:lower(), desc)
-        elseif st.key == "net" then
-            r = cmpVal(a.netCopper, b.netCopper, desc)
+        elseif st.key == "level" then
+            r = cmpVal(tonumber(a.m.level) or 0, tonumber(b.m.level) or 0, desc)
         else
             r = cmpVal(tonumber(a.m.rep) or 0, tonumber(b.m.rep) or 0, desc)
         end
@@ -499,22 +486,20 @@ local function renderMembers(q)
 
         row.mid:ClearAllPoints()
         row.mid:SetPoint("LEFT", row, "LEFT", 200, 0)
-        row.mid:SetWidth(148)
+        row.mid:SetWidth(158)
         row.mid:SetText(entry.sub)
 
         row.col3:ClearAllPoints()
-        row.col3:SetPoint("LEFT", row, "LEFT", 352, 0)
-        row.col3:SetWidth(76)
-        local netStr = (type(m.net) == "string" and m.net ~= "") and m.net or ((type(m.donated) == "string" and m.donated ~= "") and m.donated or "0g")
-        if m.netNeg then
-            row.col3:SetTextColor(0.94, 0.54, 0.49)
-        elseif netStr ~= "0g" then
-            local dc = (type(m.donatedQ) == "number" and QUALITY_RGB[m.donatedQ]) or QUALITY_RGB[2]
-            row.col3:SetTextColor(dc[1], dc[2], dc[3])
+        row.col3:SetPoint("LEFT", row, "LEFT", 362, 0)
+        row.col3:SetWidth(66)
+        local lvl = tonumber(m.level)
+        if lvl and lvl > 0 then
+            row.col3:SetTextColor(0.82, 0.80, 0.74)
+            row.col3:SetText("Lv " .. tostring(lvl))
         else
             row.col3:SetTextColor(0.55, 0.55, 0.58)
+            row.col3:SetText("—")
         end
-        row.col3:SetText(netStr)
 
         local stand = m.standing or "Neutral"
         local sc = (type(m.repQ) == "number" and QUALITY_RGB[m.repQ]) or STANDING_COLORS[stand] or STANDING_COLORS.Neutral
@@ -528,15 +513,7 @@ local function renderMembers(q)
                 if captured.rank and captured.rank ~= "" then
                     tip:AddLine(captured.rank .. (captured.level and (" · Level " .. captured.level) or ""), 0.82, 0.80, 0.75)
                 end
-                tip:AddDoubleLine("Guild Standing:", (captured.standing or "Neutral") .. " (" .. tostring(captured.rep or 0) .. " pts)", 0.75, 0.72, 0.64, sc[1], sc[2], sc[3])
-                if type(captured.donated) == "string" and captured.donated ~= "" then
-                    local dc = (type(captured.donatedQ) == "number" and QUALITY_RGB[captured.donatedQ]) or QUALITY_RGB[2]
-                    tip:AddDoubleLine("Bank Contributions:", captured.donated, 0.75, 0.72, 0.64, dc[1], dc[2], dc[3])
-                end
-                if type(captured.net) == "string" and captured.net ~= "" then
-                    local nc = captured.netNeg and { 0.94, 0.54, 0.49 } or ((type(captured.donatedQ) == "number" and QUALITY_RGB[captured.donatedQ]) or QUALITY_RGB[2])
-                    tip:AddDoubleLine("Net Contribution:", captured.net, 0.75, 0.72, 0.64, nc[1], nc[2], nc[3])
-                end
+                tip:AddDoubleLine("Community Honor:", (captured.standing or "Neutral") .. " (" .. tostring(captured.rep or 0) .. " pts)", 0.75, 0.72, 0.64, sc[1], sc[2], sc[3])
                 if captured.main and captured.main ~= "" and G.Norm(captured.main) ~= G.Norm(captured.name) then
                     tip:AddDoubleLine("Primary Character:", captured.main, 0.75, 0.72, 0.64, 0.95, 0.90, 0.75)
                 end
@@ -716,12 +693,12 @@ local function renderGuild(q)
             if key ~= "" and not seen[key] and (m.rep or 0) > 0 then
                 seen[key] = true
                 local label = (m.main and m.main ~= "") and m.main or m.name
-                topLines[#topLines + 1] = "#" .. (#topLines + 1) .. " " .. label .. " — " .. (m.standing or "Neutral")
+                topLines[#topLines + 1] = label .. " — " .. (m.standing or "Neutral")
                 if #topLines >= 5 then break end
             end
         end
         if #topLines > 0 then
-            pushEntry("Guild Reputation Leaderboard", "Top " .. #topLines, table.concat(topLines, "\n"), function()
+            pushEntry("Helpful Members", #topLines .. " recognized", table.concat(topLines, "\n"), function()
                 selectTab("members")
             end, "Click to view all Members")
         end
@@ -842,39 +819,32 @@ local function buildSettingsPane(parent)
 
     makeSettingsSection(p, 4, -4, "Guild Chat")
     p.cbChat = makeSettingsCheckbox(
-        p, 4, -26, "Show rep & net badges and alt mains in /g",
+        p, 4, -26, "Show honor badges and alt mains in /g",
         HelpingHandGuildDB.showAltMains,
         function(v) HelpingHandGuildDB.showAltMains = v end,
         "Guild Chat Badges",
-        "Prefixes /g messages with [rep · net] in website rarity colors and (MainName) on alts."
-    )
-    p.cbZero = makeSettingsCheckbox(
-        p, 4, -54, "Show [0 · 0g] for members with no rep or bank activity yet",
-        HelpingHandGuildDB.showZeroBadges ~= false,
-        function(v) HelpingHandGuildDB.showZeroBadges = v end,
-        "Zero-Activity Badges",
-        "When unchecked, hides the badge for brand-new or unlinked members at 0 rep and 0g."
+        "Prefixes /g messages with [honor] for helpful members and (MainName) on alts."
     )
 
-    makeSettingsSection(p, 4, -92, "Tooltips")
+    makeSettingsSection(p, 4, -64, "Tooltips")
     p.cbTips = makeSettingsCheckbox(
-        p, 4, -114, "Show guild bank stock, crafters, and member info in tooltips",
+        p, 4, -86, "Show guild bank stock, crafters, and member info in tooltips",
         HelpingHandGuildDB.showTooltips,
         function(v) HelpingHandGuildDB.showTooltips = v end,
         "Guild Tooltips",
         "Adds Guild Bank stock & crafters to item tooltips, and standing/plugs to player tooltips."
     )
     p.cbLiqTips = makeSettingsCheckbox(
-        p, 4, -142, "Show bank expiration / liquidation banner in item tooltips",
+        p, 4, -114, "Show bank expiration / liquidation banner in item tooltips",
         HelpingHandGuildDB.showLiquidationTooltips ~= false,
         function(v) HelpingHandGuildDB.showLiquidationTooltips = v end,
         "Liquidation Banner",
         "Shows EXPIRED — LIQUIDATE, KEEP (excluded), or days in bank at the bottom of item tooltips."
     )
 
-    makeSettingsSection(p, 4, -180, "Interface")
+    makeSettingsSection(p, 4, -152, "Interface")
     p.cbLauncher = makeSettingsCheckbox(
-        p, 4, -202, "Show minimap button",
+        p, 4, -174, "Show minimap button",
         HelpingHandGuildDB.showLauncherIcon ~= false,
         function(v)
             HelpingHandGuildDB.showLauncherIcon = v
@@ -891,7 +861,7 @@ local function buildSettingsPane(parent)
 
     local resetIconBtn = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
     resetIconBtn:SetSize(166, 24)
-    resetIconBtn:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -236)
+    resetIconBtn:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -208)
     resetIconBtn:SetText("Reset minimap position")
     resetIconBtn:SetScript("OnClick", function()
         G.ResetMinimapButton()
@@ -910,10 +880,10 @@ local function buildSettingsPane(parent)
         end
     end)
 
-    makeSettingsSection(p, 4, -278, "Sync & Slash Commands")
+    makeSettingsSection(p, 4, -250, "Sync & Slash Commands")
     local syncNowBtn = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
     syncNowBtn:SetSize(166, 24)
-    syncNowBtn:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -300)
+    syncNowBtn:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -272)
     syncNowBtn:SetText("Sync with guild peers")
     syncNowBtn:SetScript("OnClick", function()
         if G.Sync and G.Sync.RequestSync then
@@ -926,7 +896,7 @@ local function buildSettingsPane(parent)
     end)
 
     p.infoText = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    p.infoText:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -332)
+    p.infoText:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -304)
     p.infoText:SetWidth(570)
     p.infoText:SetJustifyH("LEFT")
     p.infoText:SetTextColor(0.82, 0.80, 0.74)
@@ -938,7 +908,6 @@ end
 local function refreshSettingsPane()
     local p = buildSettingsPane(frame)
     p.cbChat:SetChecked(HelpingHandGuildDB.showAltMains and true or false)
-    p.cbZero:SetChecked(HelpingHandGuildDB.showZeroBadges ~= false)
     p.cbTips:SetChecked(HelpingHandGuildDB.showTooltips and true or false)
     p.cbLiqTips:SetChecked(HelpingHandGuildDB.showLiquidationTooltips ~= false)
     p.cbLauncher:SetChecked(HelpingHandGuildDB.showLauncherIcon ~= false)
@@ -952,7 +921,7 @@ local function refreshSettingsPane()
     local keyLine = pinnedKey and ("Key " .. tostring(pinnedKey.keyId)) or "No server key pinned"
     local p2pStatus = (G.Sync and G.Sync.statusText) or "Idle"
     p.infoText:SetText(
-        "Addon version: v" .. tostring(G.version or "0.3.0") .. "  ·  " .. syncLine .. "  ·  " .. keyLine .. "\n" ..
+        "Addon version: v" .. tostring(G.version or "0.3.1") .. "  ·  " .. syncLine .. "  ·  " .. keyLine .. "\n" ..
         "P2P status: " .. tostring(p2pStatus) .. "\n" ..
         "Synced data: " .. bankCount .. " bank items · " .. recipeCount .. " recipes · " .. memberCount .. " members\n" ..
         "Slash commands: /hhg [bank | liq | crafters | members | activity | guild | settings | sync | minimap]"
