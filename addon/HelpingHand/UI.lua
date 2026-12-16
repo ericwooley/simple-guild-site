@@ -49,20 +49,26 @@ end
 
 local DIRECTION_ANNOUNCEMENTS = {
     {
-        key = "includeDirectionIntro",
-        short = "intro",
-        aliases = { "1", "intro" },
-        label = "Transition intro",
-        title = "Transition Intro Blurb",
-        text = "I've been thinking a lot about the direction of this guild and where it fits with how people want to play, and here is where I'd like to take it:",
-    },
-    {
         key = "includeDirectionFull",
         short = "full",
-        aliases = { "2", "full", "direction", "charter" },
-        label = "New direction (full)",
+        aliases = { "1", "full", "direction", "charter", "intro" },
+        label = "New direction",
         title = "New Direction Announcement",
-        text = "Band of the Helping Hand is now a leveling & mentorship guild: graduate from the guild, not the community! At 60, join any endgame guild guilt-free, keep an alt here, and stay connected in our in-game Community. Ask for help or lend a hand anytime!",
+        lines = {
+            "I've been thinking a lot about the direction of this guild and where it fits with how people want to play. I want Band of the Helping Hand to be a leveling & mentorship guild: graduate from the guild, not the community!",
+            "At 60, you're encouraged to join whichever endgame guild fits your goals - no pressure to stay. Keep an alt here, help the next wave of levelers, use the bank freely while leveling, and stay connected in our in-game Community!",
+            "Join our in-game Community on your main & alts so we all stay together even across guilds: {{communityLink}} - More info at bandofthehelpinghand.com",
+        },
+    },
+    {
+        key = "includeDirectionPayout",
+        short = "payout",
+        aliases = { "2", "payout", "farewell", "contrib" },
+        label = "Payout & keep in touch",
+        title = "Contribution Payout & Farewell",
+        lines = {
+            "If this new direction doesn't fit why you joined the guild, no hard feelings at all - we're happy to pay you out for your contributions, and we truly hope you keep in touch in the community!",
+        },
     },
     {
         key = "includeDirectionReminder",
@@ -70,7 +76,9 @@ local DIRECTION_ANNOUNCEMENTS = {
         aliases = { "3", "reminder", "community", "bank" },
         label = "Community & bank",
         title = "Community & Bank Reminder",
-        text = "Reminder: Graduate from the guild, not the community! Level, ask for help, use the bank (no strings attached!), and join our Community on main & alts: {{communityLink}}",
+        lines = {
+            "Reminder: Graduate from the guild, not the community! Level together, ask for help, use the bank freely while leveling, and join our Community on main & alts: {{communityLink}}",
+        },
     },
     {
         key = "includeDirectionInvite",
@@ -78,20 +86,14 @@ local DIRECTION_ANNOUNCEMENTS = {
         aliases = { "4", "invite", "site", "web", "link" },
         label = "Site & invite",
         title = "Community Link & Website",
-        text = "Join our in-game Community on your main & alts so we stay connected even after 60: {{communityLink}} - Site: bandofthehelpinghand.com",
-    },
-    {
-        key = "includeDirectionPayout",
-        short = "payout",
-        aliases = { "5", "payout", "farewell", "contrib" },
-        label = "Payout & keep in touch",
-        title = "Contribution Payout & Farewell",
-        text = "If this direction doesn't fit why you joined the guild, no hard feelings at all - we're happy to pay you out for your contributions, and we truly hope you keep in touch in the community!",
+        lines = {
+            "Join our in-game Community on your main & alts so we stay connected even after 60: {{communityLink}} - Site: bandofthehelpinghand.com",
+        },
     },
 }
 
-local function renderAnnouncementText(preset)
-    local raw = type(preset) == "table" and tostring(preset.text or "") or tostring(preset or "")
+local function renderAnnouncementLine(rawLine)
+    local raw = tostring(rawLine or "")
     if raw:find("{{communityLink}}", 1, true) then
         local link = H.CommunityInviteLink()
         raw = raw:gsub("{{communityLink}}", function() return link end)
@@ -99,8 +101,25 @@ local function renderAnnouncementText(preset)
     return raw
 end
 
+local function renderAnnouncementLines(preset)
+    local out = {}
+    if type(preset) ~= "table" then
+        local s = renderAnnouncementLine(preset)
+        if s ~= "" then out[1] = s end
+        return out
+    end
+    local src = type(preset.lines) == "table" and preset.lines or { preset.text }
+    for _, line in ipairs(src) do
+        local s = renderAnnouncementLine(line)
+        if s ~= "" then
+            out[#out + 1] = s
+        end
+    end
+    return out
+end
+
 H.DIRECTION_ANNOUNCEMENTS = DIRECTION_ANNOUNCEMENTS
-H.RenderAnnouncementText = renderAnnouncementText
+H.RenderAnnouncementLines = renderAnnouncementLines
 
 local function printLocal(msg)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
@@ -171,11 +190,10 @@ local function composerDefaults()
         includeLiquidation = d.includeLiquidation ~= false,
         includeLeaderboard = d.includeLeaderboard ~= false,
         includePostfix = d.includePostfix ~= false,
-        includeDirectionIntro = false,
         includeDirectionFull = false,
+        includeDirectionPayout = false,
         includeDirectionReminder = false,
         includeDirectionInvite = false,
-        includeDirectionPayout = false,
         liquidationDays = tonumber(d.liquidationDays) or 7,
     }
 end
@@ -193,11 +211,10 @@ local function getComposerState()
             includeLiquidation = def.includeLiquidation,
             includeLeaderboard = def.includeLeaderboard,
             includePostfix = def.includePostfix,
-            includeDirectionIntro = def.includeDirectionIntro,
             includeDirectionFull = def.includeDirectionFull,
+            includeDirectionPayout = def.includeDirectionPayout,
             includeDirectionReminder = def.includeDirectionReminder,
             includeDirectionInvite = def.includeDirectionInvite,
-            includeDirectionPayout = def.includeDirectionPayout,
         }
     end
     local st = HelpingHandDB.composer
@@ -221,7 +238,9 @@ local function selectedAnnouncementLines(st)
     local out = {}
     for _, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
         if st[preset.key] then
-            table.insert(out, renderAnnouncementText(preset))
+            for _, line in ipairs(renderAnnouncementLines(preset)) do
+                table.insert(out, line)
+            end
         end
     end
     return out
@@ -230,17 +249,19 @@ end
 local function resolveAnnouncementLines(which)
     local token = type(which) == "string" and which:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
     if token == "" or token == "transition" or token == "all" then
-        return {
-            renderAnnouncementText(DIRECTION_ANNOUNCEMENTS[1]),
-            renderAnnouncementText(DIRECTION_ANNOUNCEMENTS[2]),
-            renderAnnouncementText(DIRECTION_ANNOUNCEMENTS[4]),
-            renderAnnouncementText(DIRECTION_ANNOUNCEMENTS[5]),
-        }, "New Direction Announcement"
+        local out = {}
+        for _, line in ipairs(renderAnnouncementLines(DIRECTION_ANNOUNCEMENTS[1])) do
+            table.insert(out, line)
+        end
+        for _, line in ipairs(renderAnnouncementLines(DIRECTION_ANNOUNCEMENTS[2])) do
+            table.insert(out, line)
+        end
+        return out, "New Direction Announcement"
     end
     for _, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
         for _, alias in ipairs(preset.aliases) do
             if token == alias then
-                return { renderAnnouncementText(preset) }, preset.title
+                return renderAnnouncementLines(preset), preset.title
             end
         end
     end
@@ -371,7 +392,7 @@ end
 function H.PostAnnouncement(which, previewOnly)
     local lines, title = resolveAnnouncementLines(which)
     if not lines then
-        local msg = "Unknown announcement option. Use: /hh announce [transition|1-5|intro|full|reminder|invite|payout] [preview]"
+        local msg = "Unknown announcement option. Use: /hh announce [transition|1-4|full|payout|reminder|invite] [preview]"
         printLocal(msg)
         if status then status:SetText(msg) end
         return false, msg
@@ -817,12 +838,12 @@ local function renderTab(name)
             refreshPreview()
         end, sectionTooltip("Bank Treasury", comp and comp.bank, "No synced bank treasury data."))
 
-        local cbLiq = makeCheckbox(content, 224, -106, liqLabel, st.includeLiquidation, function(v)
+        local cbLiq = makeCheckbox(content, 2, -202, liqLabel, st.includeLiquidation, function(v)
             st.includeLiquidation = v
             refreshPreview()
         end, sectionTooltip("Liquidation Notice (" .. tostring(def.liquidationDays or 7) .. "d+)", comp and comp.liquidation, "No bank items over " .. tostring(def.liquidationDays or 7) .. "d old (excluding mats). Edit threshold & exclusions on the website."))
 
-        local cbLb = makeCheckbox(content, 224, -130, "Leaderboard", st.includeLeaderboard, function(v)
+        local cbLb = makeCheckbox(content, 2, -226, "Leaderboard", st.includeLeaderboard, function(v)
             st.includeLeaderboard = v
             refreshPreview()
         end, function(tip)
@@ -832,17 +853,11 @@ local function renderTab(name)
             sectionTooltip("Guild Leaderboard", lines, "No synced leaderboard data.")(tip)
         end)
 
-        local cbPostfix = makeCheckbox(content, 224, -154, "Postfix", st.includePostfix, function(v)
-            st.includePostfix = v
-            refreshPreview()
-        end, sectionTooltip("Postfix Message", comp and comp.postfix, "Set a postfix in Guild Master on the website."))
-
         local announceSlots = {
+            { x = 224, y = -106 },
+            { x = 224, y = -130 },
+            { x = 224, y = -154 },
             { x = 224, y = -178 },
-            { x = 2,   y = -202 },
-            { x = 224, y = -202 },
-            { x = 2,   y = -226 },
-            { x = 224, y = -226 },
         }
         local announceCheckboxes = {}
         for idx, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
@@ -851,9 +866,14 @@ local function renderTab(name)
                 st[preset.key] = v
                 refreshPreview()
             end, function(tip)
-                sectionTooltip(preset.title, { renderAnnouncementText(preset) })(tip)
+                sectionTooltip(preset.title, renderAnnouncementLines(preset))(tip)
             end)
         end
+
+        local cbPostfix = makeCheckbox(content, 224, -226, "Postfix", st.includePostfix, function(v)
+            st.includePostfix = v
+            refreshPreview()
+        end, sectionTooltip("Postfix Message", comp and comp.postfix, "Set a postfix in Guild Master on the website."))
 
         clearBtn:SetScript("OnClick", function()
             st.includePrefix = false
@@ -904,7 +924,7 @@ local function renderTab(name)
         end)
 
         refreshPreview()
-        status:SetText("Slash: /hh update · /hh announce [1-5] · /hh recap 7d · Drag HH icon.")
+        status:SetText("Slash: /hh update · /hh announce [1-4] · /hh promote · Drag HH icon.")
     end
 end
 
