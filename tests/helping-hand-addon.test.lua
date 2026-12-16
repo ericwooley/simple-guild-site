@@ -189,8 +189,13 @@ local function makeFrameFake(frameType, name, parent, template)
         textures = {},
         fontStrings = {},
         shown = true,
+        enabled = true,
         size = { 0, 0 },
+        children = {},
     }
+    if parent and type(parent) == "table" and type(parent.children) == "table" then
+        parent.children[#parent.children + 1] = f
+    end
     function f:SetSize(w, h) self.size = { w, h } end
     function f:SetWidth(w) self.size[1] = w end
     function f:SetHeight(h) self.size[2] = h end
@@ -240,6 +245,8 @@ local function makeFrameFake(frameType, name, parent, template)
     function f:Show() self.shown = true end
     function f:Hide() self.shown = false end
     function f:IsShown() return self.shown end
+    function f:Enable() self.enabled = true end
+    function f:Disable() self.enabled = false end
     function f:SetAutoFocus() end
     function f:SetScrollChild() end
     function f:SetVerticalScroll() end
@@ -247,7 +254,7 @@ local function makeFrameFake(frameType, name, parent, template)
     function f:GetChecked() return self.checked end
     function f:SetID(id) self.id = id end
     function f:SetText(s) self.text = s end
-    function f:GetChildren() return end
+    function f:GetChildren() return table.unpack(self.children) end
     function f:GetRegions() return end
     return f
 end
@@ -309,6 +316,152 @@ statusIcon.scripts.OnEnter(statusIcon)
 assert(env.GameTooltip.anchor == "ANCHOR_LEFT")
 assert(env.GameTooltip.shown == true)
 print("Scout status notification box checks passed.")
+
+-- Scout Guild Chat Composer direction announcement checks
+local sentGuildMsgs = {}
+local chatPreviewMsgs = {}
+env.SendChatMessage = function(msg, channel)
+    sentGuildMsgs[#sentGuildMsgs + 1] = { msg = msg, channel = channel }
+end
+env.DEFAULT_CHAT_FRAME = {
+    AddMessage = function(_, msg)
+        chatPreviewMsgs[#chatPreviewMsgs + 1] = msg
+    end,
+}
+assert(type(H.DIRECTION_ANNOUNCEMENTS) == "table" and #H.DIRECTION_ANNOUNCEMENTS == 5, "Expected 5 direction announcement presets")
+for i, preset in ipairs(H.DIRECTION_ANNOUNCEMENTS) do
+    assert(type(preset.text) == "string" and #preset.text > 0, "Preset " .. i .. " must have text")
+    assert(#("/g " .. preset.text) <= 255, "Preset " .. i .. " exceeds 255-byte WoW macro limit")
+end
+
+-- Opening window with no synced composer data creates checkboxes + Clear/Defaults buttons
+env.HelpingHand_SyncedRecap = nil
+env.HelpingHandDB.composer = nil
+H.Toggle()
+local win = scoutFrames.HelpingHandWindow
+assert(win and win:IsShown(), "Scout window should open")
+assert(win.size[1] == 480 and win.size[2] == 504, "Scout window should accommodate 6 checkbox rows")
+
+local function findCheckboxes(rootFrame, out)
+    out = out or {}
+    for _, child in ipairs(rootFrame.children or {}) do
+        if child.frameType == "CheckButton" and child.label then
+            out[child.label.text] = child
+        end
+        findCheckboxes(child, out)
+    end
+    return out
+end
+
+local function findButtons(rootFrame, out)
+    out = out or {}
+    for _, child in ipairs(rootFrame.children or {}) do
+        if child.frameType == "Button" and child.text then
+            out[child.text] = child
+        end
+        findButtons(child, out)
+    end
+    return out
+end
+
+local cbs = findCheckboxes(win)
+for _, preset in ipairs(H.DIRECTION_ANNOUNCEMENTS) do
+    local cb = cbs[preset.label]
+    assert(cb, "Missing composer checkbox: " .. preset.label)
+    assert(cb:GetChecked() == false, "Direction preset should default unchecked: " .. preset.label)
+end
+
+-- Checking Transition intro + New direction + Payout without synced recap posts all 3 lines in order
+sentGuildMsgs = {}
+cbs["Transition intro"]:SetChecked(true)
+cbs["Transition intro"].scripts.OnClick(cbs["Transition intro"])
+cbs["New direction (full)"]:SetChecked(true)
+cbs["New direction (full)"].scripts.OnClick(cbs["New direction (full)"])
+cbs["Payout & keep in touch"]:SetChecked(true)
+cbs["Payout & keep in touch"].scripts.OnClick(cbs["Payout & keep in touch"])
+local okPost = H.PostComposed(false)
+assert(okPost == true, "Standalone direction announcements should post without synced recap")
+assert(#sentGuildMsgs == 3, "Expected 3 posted /g lines, got " .. tostring(#sentGuildMsgs))
+assert(sentGuildMsgs[1].channel == "GUILD" and sentGuildMsgs[1].msg == H.DIRECTION_ANNOUNCEMENTS[1].text)
+assert(sentGuildMsgs[2].channel == "GUILD" and sentGuildMsgs[2].msg == H.DIRECTION_ANNOUNCEMENTS[2].text)
+assert(sentGuildMsgs[3].channel == "GUILD" and sentGuildMsgs[3].msg == H.DIRECTION_ANNOUNCEMENTS[5].text)
+
+-- Clear button unchecks every composer option
+local btns = findButtons(win)
+assert(btns["Clear"], "Clear button should exist")
+btns["Clear"].scripts.OnClick(btns["Clear"])
+assert(env.HelpingHandDB.composer.includePrefix == false)
+assert(env.HelpingHandDB.composer.includeDirectionIntro == false)
+assert(env.HelpingHandDB.composer.includeDirectionFull == false)
+assert(env.HelpingHandDB.composer.includeDirectionPayout == false)
+
+-- Combining with synced composer data + Defaults reset
+env.HelpingHand_SyncedRecap = {
+    composer = {
+        prefix = { "Hello guild!" },
+        recap = { ["7"] = { "7d recap line" } },
+        quotes = { ["7"] = {} },
+        bank = {},
+        liquidation = {},
+        leaderboard = { "Top helper" },
+        leaderboardRepOnly = {},
+        postfix = { "Visit bandofthehelpinghand.com" },
+        separator = "--- === ---",
+        defaults = {
+            days = "7",
+            includePrefix = true,
+            includeRecap = true,
+            includeQuotes = false,
+            includeBank = false,
+            includeLiquidation = false,
+            includeLeaderboard = true,
+            includePostfix = true,
+            liquidationDays = 7,
+        },
+    },
+}
+-- Re-render tab with synced composer data
+H.Toggle()
+H.Toggle()
+cbs = findCheckboxes(win)
+btns = findButtons(win)
+btns["Defaults"].scripts.OnClick(btns["Defaults"])
+assert(env.HelpingHandDB.composer.includePrefix == true)
+assert(env.HelpingHandDB.composer.includeDirectionFull == false)
+cbs["Community & bank"]:SetChecked(true)
+cbs["Community & bank"].scripts.OnClick(cbs["Community & bank"])
+sentGuildMsgs = {}
+assert(H.PostComposed(false) == true)
+assert(#sentGuildMsgs == 6, "Expected prefix + direction + recap + separator + leaderboard + postfix, got " .. tostring(#sentGuildMsgs))
+assert(sentGuildMsgs[1].msg == "Hello guild!")
+assert(sentGuildMsgs[2].msg == H.DIRECTION_ANNOUNCEMENTS[3].text)
+assert(sentGuildMsgs[3].msg == "7d recap line")
+assert(sentGuildMsgs[4].msg == "--- === ---")
+assert(sentGuildMsgs[5].msg == "Top helper")
+assert(sentGuildMsgs[6].msg == "Visit bandofthehelpinghand.com")
+
+-- /hh announce default posts the 3-part transition announcement; /hh announce payout posts payout only; preview prints without sending
+sentGuildMsgs = {}
+chatPreviewMsgs = {}
+H.Toggle("announce")
+assert(#sentGuildMsgs == 3, "/hh announce should post 3-part transition message")
+assert(sentGuildMsgs[1].msg == H.DIRECTION_ANNOUNCEMENTS[1].text)
+assert(sentGuildMsgs[2].msg == H.DIRECTION_ANNOUNCEMENTS[2].text)
+assert(sentGuildMsgs[3].msg == H.DIRECTION_ANNOUNCEMENTS[5].text)
+
+sentGuildMsgs = {}
+H.Toggle("announce payout")
+assert(#sentGuildMsgs == 1 and sentGuildMsgs[1].msg == H.DIRECTION_ANNOUNCEMENTS[5].text)
+
+sentGuildMsgs = {}
+chatPreviewMsgs = {}
+H.Toggle("announce 4 preview")
+assert(#sentGuildMsgs == 0, "Preview must not send to guild chat")
+assert(#chatPreviewMsgs >= 2, "Preview must print to local chat")
+
+local okBad = H.PostAnnouncement("nonexistent", false)
+assert(okBad == false, "Unknown announcement key should return false")
+print("Scout Guild Chat Composer direction announcement checks passed.")
 
 -- Kit minimap button checks
 local kitEnv = setmetatable({}, { __index = _G })

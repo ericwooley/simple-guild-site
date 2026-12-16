@@ -17,6 +17,51 @@ local PERIOD_OPTIONS = {
     { key = "0", label = "All" },
 }
 
+local DIRECTION_ANNOUNCEMENTS = {
+    {
+        key = "includeDirectionIntro",
+        short = "intro",
+        aliases = { "1", "intro" },
+        label = "Transition intro",
+        title = "Transition Intro Blurb",
+        text = "I've been thinking a lot about the direction of this guild and where it fits with how people want to play, and here is where I'd like to take it:",
+    },
+    {
+        key = "includeDirectionFull",
+        short = "full",
+        aliases = { "2", "full", "direction", "charter" },
+        label = "New direction (full)",
+        title = "New Direction Announcement",
+        text = "Band of the Helping Hand is now a leveling & mentorship guild: graduate from the guild, not the community! At 60, join any endgame guild guilt-free, keep an alt here, and stay connected in our in-game Community. Ask for help or lend a hand anytime!",
+    },
+    {
+        key = "includeDirectionReminder",
+        short = "reminder",
+        aliases = { "3", "reminder", "community", "bank" },
+        label = "Community & bank",
+        title = "Community & Bank Reminder",
+        text = "Reminder: Graduate from the guild, not the community! We're here for leveling, quests, dungeons, and mentorship. Join our in-game Community on your main & alts so we stay connected after 60. Take what you need from the bank - no strings attached!",
+    },
+    {
+        key = "includeDirectionInvite",
+        short = "invite",
+        aliases = { "4", "invite", "site", "web" },
+        label = "Site & invite",
+        title = "Website & Invite Callout",
+        text = "New direction: Band of the Helping Hand is a leveling & mentorship community! Level up, use the bank, and at 60 join any endgame guild while staying in our in-game Community (ask for an invite!). Details: bandofthehelpinghand.com",
+    },
+    {
+        key = "includeDirectionPayout",
+        short = "payout",
+        aliases = { "5", "payout", "farewell", "contrib" },
+        label = "Payout & keep in touch",
+        title = "Contribution Payout & Farewell",
+        text = "If this direction doesn't fit why you joined the guild, no hard feelings at all - we're happy to pay you out for your contributions, and we truly hope you keep in touch in the community!",
+    },
+}
+
+H.DIRECTION_ANNOUNCEMENTS = DIRECTION_ANNOUNCEMENTS
+
 local function printLocal(msg)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
         DEFAULT_CHAT_FRAME:AddMessage("|cffd4af55[Helping Hand]|r " .. tostring(msg))
@@ -86,6 +131,11 @@ local function composerDefaults()
         includeLiquidation = d.includeLiquidation ~= false,
         includeLeaderboard = d.includeLeaderboard ~= false,
         includePostfix = d.includePostfix ~= false,
+        includeDirectionIntro = false,
+        includeDirectionFull = false,
+        includeDirectionReminder = false,
+        includeDirectionInvite = false,
+        includeDirectionPayout = false,
         liquidationDays = tonumber(d.liquidationDays) or 7,
     }
 end
@@ -103,6 +153,11 @@ local function getComposerState()
             includeLiquidation = def.includeLiquidation,
             includeLeaderboard = def.includeLeaderboard,
             includePostfix = def.includePostfix,
+            includeDirectionIntro = def.includeDirectionIntro,
+            includeDirectionFull = def.includeDirectionFull,
+            includeDirectionReminder = def.includeDirectionReminder,
+            includeDirectionInvite = def.includeDirectionInvite,
+            includeDirectionPayout = def.includeDirectionPayout,
         }
     end
     local st = HelpingHandDB.composer
@@ -116,7 +171,39 @@ local function getComposerState()
     if st.includeLiquidation == nil then st.includeLiquidation = def.includeLiquidation end
     if st.includeLeaderboard == nil then st.includeLeaderboard = def.includeLeaderboard end
     if st.includePostfix == nil then st.includePostfix = def.includePostfix end
+    for _, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
+        if st[preset.key] == nil then st[preset.key] = false end
+    end
     return st
+end
+
+local function selectedAnnouncementLines(st)
+    local out = {}
+    for _, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
+        if st[preset.key] then
+            table.insert(out, preset.text)
+        end
+    end
+    return out
+end
+
+local function resolveAnnouncementLines(which)
+    local token = type(which) == "string" and which:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
+    if token == "" or token == "transition" or token == "all" then
+        return {
+            DIRECTION_ANNOUNCEMENTS[1].text,
+            DIRECTION_ANNOUNCEMENTS[2].text,
+            DIRECTION_ANNOUNCEMENTS[5].text,
+        }, "New Direction Announcement"
+    end
+    for _, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
+        for _, alias in ipairs(preset.aliases) do
+            if token == alias then
+                return { preset.text }, preset.title
+            end
+        end
+    end
+    return nil, nil
 end
 
 local function appendLines(dst, src)
@@ -135,7 +222,11 @@ end
 local function buildComposedLines()
     local c = syncedComposer()
     local st = getComposerState()
+    local announceLines = selectedAnnouncementLines(st)
     if not c then
+        if #announceLines > 0 then
+            return announceLines
+        end
         return recapLinesFor("full") or recapLinesFor(st.days) or {}
     end
     local lines = {}
@@ -143,6 +234,7 @@ local function buildComposedLines()
         appendLines(lines, c.prefix)
     end
     local mainCount = 0
+    mainCount = mainCount + appendLines(lines, announceLines)
     if st.includeRecap and type(c.recap) == "table" then
         mainCount = mainCount + appendLines(lines, c.recap[st.days])
     end
@@ -223,6 +315,17 @@ function H.PostComposed(previewOnly)
     local st = getComposerState()
     local lines = buildComposedLines()
     return postLines(lines, "Status Update (" .. recapLabel(st.days) .. ")", previewOnly)
+end
+
+function H.PostAnnouncement(which, previewOnly)
+    local lines, title = resolveAnnouncementLines(which)
+    if not lines then
+        local msg = "Unknown announcement option. Use: /hh announce [transition|1-5|intro|full|reminder|invite|payout] [preview]"
+        printLocal(msg)
+        if status then status:SetText(msg) end
+        return false, msg
+    end
+    return postLines(lines, title, previewOnly)
 end
 
 function H.PostRecap(period, previewOnly)
@@ -413,8 +516,8 @@ local function renderTab(name)
         -- Preview box created once and reused across tab switches
         if not previewBox then
             previewBox = CreateFrame("Frame", nil, content, "BackdropTemplate")
-            previewBox:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -206)
-            previewBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -2, -206)
+            previewBox:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -254)
+            previewBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -2, -254)
             previewBox:SetHeight(148)
             previewBox:SetBackdrop({
                 bgFile = "Interface\\Buttons\\WHITE8X8",
@@ -441,24 +544,36 @@ local function renderTab(name)
         previewBox:Show()
 
         local postBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-        postBtn:SetSize(172, 24)
-        postBtn:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -362)
+        postBtn:SetSize(156, 24)
+        postBtn:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -410)
         postBtn:SetScript("OnClick", function()
             H.PostComposed(false)
         end)
 
         local previewBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-        previewBtn:SetSize(126, 24)
-        previewBtn:SetPoint("LEFT", postBtn, "RIGHT", 8, 0)
-        previewBtn:SetText("Preview in chat")
+        previewBtn:SetSize(102, 24)
+        previewBtn:SetPoint("LEFT", postBtn, "RIGHT", 6, 0)
+        previewBtn:SetText("Preview")
         previewBtn:SetScript("OnClick", function()
             H.PostComposed(true)
         end)
 
+        local clearBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        clearBtn:SetSize(76, 24)
+        clearBtn:SetPoint("LEFT", previewBtn, "RIGHT", 6, 0)
+        clearBtn:SetText("Clear")
+        clearBtn:SetScript("OnEnter", function(self)
+            showTooltip(self, function(tip)
+                tip:AddLine("Clear Selections", 1, 0.88, 0.55)
+                tip:AddLine("Unchecks all composer options so you can pick a single announcement or section to post.", 0.9, 0.9, 0.9, true)
+            end)
+        end)
+        clearBtn:SetScript("OnLeave", hideTooltip)
+
         local resetBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-        resetBtn:SetSize(126, 24)
-        resetBtn:SetPoint("LEFT", previewBtn, "RIGHT", 8, 0)
-        resetBtn:SetText("Site defaults")
+        resetBtn:SetSize(92, 24)
+        resetBtn:SetPoint("LEFT", clearBtn, "RIGHT", 6, 0)
+        resetBtn:SetText("Defaults")
         resetBtn:SetScript("OnEnter", function(self)
             showTooltip(self, function(tip)
                 tip:AddLine("Reset to Site Defaults", 1, 0.88, 0.55)
@@ -477,9 +592,10 @@ local function renderTab(name)
                 end
             end
             local lines = buildComposedLines()
+            local announceCount = #selectedAnnouncementLines(st)
             if #lines > 0 then
                 local formatted = {}
-                if not comp then
+                if not comp and announceCount == 0 then
                     table.insert(formatted, "|cffffc040(Update desktop app & Sync Now to enable checkboxes; showing full post)|r")
                 end
                 for _, line in ipairs(lines) do
@@ -494,7 +610,7 @@ local function renderTab(name)
                 if comp then
                     previewText:SetText("No sections selected (or no synced data for the selected sections).")
                 else
-                    previewText:SetText("No synced composer data yet. Click Sync Now in the desktop app, then /reload.")
+                    previewText:SetText("Select a guild announcement above, or click Sync Now in the desktop app and /reload.")
                 end
                 postBtn:Disable()
                 postBtn:SetText("Post to /g (0 parts)")
@@ -579,6 +695,45 @@ local function renderTab(name)
             refreshPreview()
         end, sectionTooltip("Postfix Message", comp and comp.postfix, "Set a postfix in Guild Master on the website."))
 
+        local announceSlots = {
+            { x = 224, y = -178 },
+            { x = 2,   y = -202 },
+            { x = 224, y = -202 },
+            { x = 2,   y = -226 },
+            { x = 224, y = -226 },
+        }
+        local announceCheckboxes = {}
+        for idx, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
+            local pos = announceSlots[idx]
+            announceCheckboxes[idx] = makeCheckbox(content, pos.x, pos.y, preset.label, st[preset.key], function(v)
+                st[preset.key] = v
+                refreshPreview()
+            end, sectionTooltip(preset.title, { preset.text }))
+        end
+
+        clearBtn:SetScript("OnClick", function()
+            st.includePrefix = false
+            st.includeRecap = false
+            st.includeQuotes = false
+            st.includeBank = false
+            st.includeLiquidation = false
+            st.includeLeaderboard = false
+            st.includePostfix = false
+            cbPrefix:SetChecked(false)
+            cbRecap:SetChecked(false)
+            cbQuotes:SetChecked(false)
+            cbBank:SetChecked(false)
+            cbLiq:SetChecked(false)
+            cbLb:SetChecked(false)
+            cbPostfix:SetChecked(false)
+            for idx, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
+                st[preset.key] = false
+                if announceCheckboxes[idx] then announceCheckboxes[idx]:SetChecked(false) end
+            end
+            refreshPreview()
+            status:SetText("Cleared all composer selections.")
+        end)
+
         resetBtn:SetScript("OnClick", function()
             local d = composerDefaults()
             st.days = d.days
@@ -596,12 +751,16 @@ local function renderTab(name)
             cbLiq:SetChecked(st.includeLiquidation)
             cbLb:SetChecked(st.includeLeaderboard)
             cbPostfix:SetChecked(st.includePostfix)
+            for idx, preset in ipairs(DIRECTION_ANNOUNCEMENTS) do
+                st[preset.key] = d[preset.key]
+                if announceCheckboxes[idx] then announceCheckboxes[idx]:SetChecked(st[preset.key]) end
+            end
             refreshPreview()
             status:SetText("Reset composer selections to website defaults.")
         end)
 
         refreshPreview()
-        status:SetText("Slash: /hh update · /hh recap 7d · /hh leaderboard · Drag HH icon to move.")
+        status:SetText("Slash: /hh update · /hh announce [1-5] · /hh recap 7d · Drag HH icon.")
     end
 end
 
@@ -808,7 +967,7 @@ end
 local function buildWindow()
     if window then return end
     local f = CreateFrame("Frame", "HelpingHandWindow", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(480, 456)
+    f:SetSize(480, 504)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -868,6 +1027,21 @@ function H.Toggle(msg)
     if cmd == "update" or cmd == "full" then
         local previewOnly = type(arg) == "string" and (arg:lower():find("preview", 1, true) ~= nil or arg:lower():find("test", 1, true) ~= nil)
         H.PostComposed(previewOnly)
+        return
+    end
+    if cmd == "announce" or cmd == "direction" then
+        local previewOnly = false
+        local presetArg = nil
+        if type(arg) == "string" then
+            for token in arg:lower():gmatch("%S+") do
+                if token == "preview" or token == "test" then
+                    previewOnly = true
+                elseif not presetArg then
+                    presetArg = token
+                end
+            end
+        end
+        H.PostAnnouncement(presetArg, previewOnly)
         return
     end
     if cmd == "leaderboard" or cmd == "lb" then

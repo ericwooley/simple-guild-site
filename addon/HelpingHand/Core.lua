@@ -1,4 +1,4 @@
-HelpingHand = { version = "0.1.15" }
+HelpingHand = { version = "0.1.16" }
 local H = HelpingHand
 
 function H.Plain(value)
