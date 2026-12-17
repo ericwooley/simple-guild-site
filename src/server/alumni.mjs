@@ -22,11 +22,14 @@ export function buildCommunityRosterAndBadges({
   commendationStats = () => ({ count: 0, points: 0 }),
   donationStats = () => ({ count: 0, copperBig: 0n }),
   manualContribStats = () => ({ count: 0, copperBig: 0n }),
+  withdrawStats = null,
   donationHonorPoints = () => 0,
   formatCopper = () => '0c',
+  formatSignedCopper = null,
   clampSafeInt = (v) => Number(v || 0),
   guildRealm = '',
 } = {}) {
+  const signedFormatter = typeof formatSignedCopper === 'function' ? formatSignedCopper : formatCopper;
   const membershipByAccountId = new Map();
   const primaryByAccountId = new Map();
   for (const m of memberships || []) {
@@ -74,6 +77,9 @@ export function buildCommunityRosterAndBadges({
       const man = manualContribStats(ac.id, norm) ?? { count: 0, copperBig: 0n };
       const rawTotalBig = BigInt(don.copperBig || 0n) + BigInt(man.copperBig || 0n);
       const totalBig = rawTotalBig > 0n ? rawTotalBig : 0n;
+      const wStats = typeof withdrawStats === 'function' ? (withdrawStats(norm) ?? { count: 0, copperBig: 0n }) : null;
+      const wCopperBig = wStats ? BigInt(wStats.copperBig || 0n) : 0n;
+      const netBig = wStats ? totalBig - wCopperBig : null;
       const donPts = donationHonorPoints(totalBig);
       const rep = reputationStanding((comm.points || 0) + donPts);
       const entry = {
@@ -112,9 +118,17 @@ export function buildCommunityRosterAndBadges({
         donatedCopper: clampSafeInt(totalBig),
         donatedFormatted: formatCopper(totalBig),
         manualContributionCopper: clampSafeInt(man.copperBig || 0n),
+        ...(wStats ? {
+          withdrawnCount: wStats.count || 0,
+          withdrawnCopper: clampSafeInt(wCopperBig),
+          withdrawnFormatted: formatCopper(wCopperBig),
+          netContributionCopper: clampSafeInt(netBig),
+          netContributionFormatted: signedFormatter(netBig),
+        } : {}),
         professions: Array.isArray(ac.professions) ? ac.professions : [],
         updatedAt: ac.updatedAt ?? null,
         _ownerAccountId: acctId,
+        _rawDonationCopperBig: rawTotalBig,
       };
       offList.push(entry);
       if (entry.id) offRosterById.set(entry.id, entry);
@@ -150,7 +164,7 @@ export function buildCommunityRosterAndBadges({
       addGrad(best);
     }
     for (const c of offList) {
-      if (c.reputationCount > 0 || c.commendationCount > 0) {
+      if (c.reputationCount > 0 || c.commendationCount > 0 || (c.withdrawnCopper ?? 0) > 0 || (c.donatedCopper ?? 0) > 0) {
         addGrad(c);
       }
     }
@@ -209,7 +223,7 @@ export function buildCommunityRosterAndBadges({
   }
 
   // Roll up honor & helping points by accountId (including ALL verified chars on the account, in-guild + graduated),
-  // falling back to individual character id for unlinked roster characters.
+  // aggregating raw donation+manual copper before clamping/flooring to match getCharacterReputation().
   const rolledTotalsByKey = new Map();
   const seenRollupCharIds = new Set();
 
@@ -217,10 +231,14 @@ export function buildCommunityRosterAndBadges({
     if (!key || !entry || entry.isBankAlt) return;
     if (entry.id && seenRollupCharIds.has(entry.id)) return;
     if (entry.id) seenRollupCharIds.add(entry.id);
-    const prev = rolledTotalsByKey.get(key) ?? { rep: 0, helpingPoints: 0, donationPoints: 0 };
-    prev.rep += Number(entry.reputationCount) || 0;
+    const prev = rolledTotalsByKey.get(key) ?? { helpingPoints: 0, fallbackDonationPoints: 0, rawDonationCopperBig: 0n, hasRawCopper: false };
     prev.helpingPoints += Number(entry.helpingPoints) || 0;
-    prev.donationPoints += Number(entry.donationPoints) || 0;
+    if (typeof entry._rawDonationCopperBig === 'bigint') {
+      prev.rawDonationCopperBig += entry._rawDonationCopperBig;
+      prev.hasRawCopper = true;
+    } else {
+      prev.fallbackDonationPoints += Number(entry.donationPoints) || 0;
+    }
     rolledTotalsByKey.set(key, prev);
   };
 
@@ -234,10 +252,19 @@ export function buildCommunityRosterAndBadges({
     }
   }
 
-  const badgePositiveReps = [...rolledTotalsByKey.values()].map(v => v.rep).filter(v => v > 0);
+  const finalRepByKey = new Map();
+  for (const [key, totals] of rolledTotalsByKey.entries()) {
+    const clampedCopper = totals.rawDonationCopperBig > 0n ? totals.rawDonationCopperBig : 0n;
+    const donPts = totals.hasRawCopper
+      ? donationHonorPoints(clampedCopper) + totals.fallbackDonationPoints
+      : totals.fallbackDonationPoints;
+    finalRepByKey.set(key, totals.helpingPoints + donPts);
+  }
+
+  const badgePositiveReps = [...finalRepByKey.values()].filter(v => v > 0);
   const profileBadges = {};
 
-  const roster = withQuality.map(({ _ownerAccountId, ...m }) => {
+  const roster = withQuality.map(({ _ownerAccountId, _rawDonationCopperBig, ...m }) => {
     const primaryPeer = _ownerAccountId ? (resolvedPrimaryByAccount.get(_ownerAccountId) ?? null) : null;
     const peers = _ownerAccountId ? (visibleByAccount.get(_ownerAccountId) ?? []) : [];
     const isGuildPrimary = Boolean(primaryPeer && primaryPeer.id === m.id);
@@ -269,8 +296,7 @@ export function buildCommunityRosterAndBadges({
     let profileBadge = null;
     if (!m.isBankAlt) {
       const rollupKey = _ownerAccountId ? `account:${_ownerAccountId}` : `char:${m.id}`;
-      const rolled = rolledTotalsByKey.get(rollupKey);
-      const totalRep = rolled ? rolled.rep : (Number(m.reputationCount) || 0);
+      const totalRep = finalRepByKey.has(rollupKey) ? finalRepByKey.get(rollupKey) : (Number(m.reputationCount) || 0);
       const standingInfo = reputationStanding(totalRep);
       profileBadge = {
         rep: totalRep,

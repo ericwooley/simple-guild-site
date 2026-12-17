@@ -366,7 +366,7 @@ export async function notifyFavoritesRestocked({ guildId, guildName, restockedIt
   const rows = (await db.query(
     `SELECT f.account_id AS "accountId", f.item_key AS "itemKey", a.email, a.email_verified AS "emailVerified", a.email_opted_out AS "emailOptedOut", a.battle_tag AS "battleTag"
      FROM guild_bank_favorites f
-     JOIN memberships m ON m.guild_id = f.guild_id AND m.account_id = f.account_id AND m.active = true
+     JOIN memberships m ON m.guild_id = f.guild_id AND m.account_id = f.account_id AND m.active = true AND m.membership_status = 'guild'
      JOIN accounts a ON a.id = f.account_id
      WHERE f.guild_id=$1 AND f.item_key = ANY($2::text[])`,
     [guildId, keys]

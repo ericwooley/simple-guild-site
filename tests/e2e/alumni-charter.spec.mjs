@@ -1,9 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { getPool } from '../../src/server/db.mjs';
 import { createMockBattleNetServer } from './mock-battlenet.mjs';
 
@@ -59,20 +56,14 @@ async function cleanupE2EData() {
 }
 
 async function uploadMockScoutSnapshot(gmPage, snapshot) {
-  const tmpDir = await mkdtemp(join(tmpdir(), 'hh-e2e-alumni-'));
-  try {
-    await writeFile(join(tmpDir, 'HelpingHand.lua'), `HelpingHandDB = { outbox = ${JSON.stringify(snapshot)} }\n`, 'utf8');
-    const syncRes = await gmPage.request.post(`${BASE_URL}/api/sync`, {
-      headers: { Origin: BASE_URL, 'Content-Type': 'application/json' },
-      data: JSON.stringify(snapshot),
-    });
-    if (syncRes.status() !== 200) {
-      throw new Error(`Scout sync failed (${syncRes.status()}): ${await syncRes.text()}`);
-    }
-    return syncRes.json();
-  } finally {
-    await rm(tmpDir, { recursive: true, force: true });
+  const syncRes = await gmPage.request.post(`${BASE_URL}/api/sync`, {
+    headers: { Origin: BASE_URL, 'Content-Type': 'application/json' },
+    data: JSON.stringify(snapshot),
+  });
+  if (syncRes.status() !== 200) {
+    throw new Error(`Scout sync failed (${syncRes.status()}): ${await syncRes.text()}`);
   }
+  return syncRes.json();
 }
 
 test.describe.serial('Alumni Charter & Non-Competitive Honor E2E (Mock Battle.net + Scout Syncs + Postgres + Mailpit)', () => {
@@ -348,7 +339,7 @@ test.describe.serial('Alumni Charter & Non-Competitive Honor E2E (Mock Battle.ne
     await expect(memberPage.locator('#character-summary')).toContainText('Graduate');
     await expect(memberPage.locator('h1 .profile-stats-badge')).toContainText('[6]');
 
-    // Kit export (/api/guild-addon-data) exports both Graduate main and in-guild alt with rolled-up rep and zero gold/debt fields
+    // Kit export (/api/guild-addon-data) exports both Graduate main and in-guild alt with clean tier standing, rolled-up rep, and zero gold/debt fields
     const addonRes = await gmPage.request.get(`${BASE_URL}/api/guild-addon-data`);
     expect(addonRes.status()).toBe(200);
     const addonData = await addonRes.json();
@@ -356,15 +347,34 @@ test.describe.serial('Alumni Charter & Non-Competitive Honor E2E (Mock Battle.ne
     const kitAlt = addonData.members.find(m => m.name === 'Lyra Alt');
     expect(kitMain).toBeTruthy();
     expect(kitMain.rank).toBe('Graduate');
+    expect(kitMain.standing).toBe('Friendly');
     expect(kitMain.rep).toBe(6);
     expect(kitMain.net).toBe('');
     expect(kitMain.netNeg).toBe(false);
     expect(kitMain.donated).toBe('');
     expect(kitAlt).toBeTruthy();
     expect(kitAlt.main).toBe('Lyra Crafter');
+    expect(kitAlt.standing).toBe('Friendly');
     expect(kitAlt.rep).toBe(6);
     expect(kitAlt.net).toBe('');
     expect(kitAlt.netNeg).toBe(false);
+
+    // Partial graduation: bank request character selector only offers active in-guild alt (never graduated main)
+    await memberPage.goto(`${BASE_URL}/bank`);
+    const requestCharOptions = await memberPage.locator('#bank-request-character option').allTextContents();
+    expect(requestCharOptions).toEqual(['Lyra Alt']);
+
+    // Account-wide 24h commendation cooldown still enforces across graduated main + in-guild alt
+    const dupAltThankRes = await gmPage.request.post(`${BASE_URL}/api/actions`, {
+      headers: { Origin: BASE_URL, 'Content-Type': 'application/json' },
+      data: JSON.stringify({ action: 'add-commendation', characterId: 'bnet:us:1:9202', message: 'Trying to double-thank alt within 24h' }),
+    });
+    expect(dupAltThankRes.status()).toBe(429);
+
+    // Officer bank ledger retains graduated Lyra Crafter's -49g withdrawal/net balance for abuse checks
+    await gmPage.goto(`${BASE_URL}/bank?tab=ledger`);
+    await expect(gmPage.locator('#bank-ledger')).toContainText('Lyra Crafter');
+    await expect(gmPage.locator('#bank-ledger')).toContainText('-49g');
 
     // Guild chat recap (/api/recap) omits Top Donors gold leaderboard
     const recapRes = await gmPage.request.get(`${BASE_URL}/api/recap`);
@@ -465,17 +475,33 @@ test.describe.serial('Alumni Charter & Non-Competitive Honor E2E (Mock Battle.ne
     await memberPage.goto(`${BASE_URL}/bank`);
     await expect(memberPage.getByText(/viewing the guild bank as a Graduate/i)).toBeVisible();
     await expect(memberPage.locator('a.explorer-tab', { hasText: 'Contribution ledger' })).toHaveCount(0);
+    await expect(memberPage.locator('.fav-heart')).toHaveCount(0);
     await memberPage.locator('summary:has-text("Mageweave Cloth")').click();
     await expect(memberPage.locator('details[open] button[data-open-request-modal]')).toHaveCount(0);
 
-    // Graduate CAN still thank a guildmate
+    // Officer ledger still retains full graduate's -49g balance on /bank?tab=ledger and hides 404 mutation forms on graduate profile
+    await gmPage.goto(`${BASE_URL}/bank?tab=ledger`);
+    await expect(gmPage.locator('#bank-ledger')).toContainText('Lyra Crafter');
+    await expect(gmPage.locator('#bank-ledger')).toContainText('-49g');
+    await gmPage.goto(`${BASE_URL}/character/bnet%3Aus%3A1%3A9201`);
+    await expect(gmPage.locator('#character-summary')).toContainText('-49g');
+    await expect(gmPage.locator('#character-titles')).toHaveCount(0);
+    await expect(gmPage.locator('#character-contribution')).toHaveCount(0);
+
+    // Graduate CAN still thank a guildmate and create a review link in the community guild (even while in Endgame Raid Guild)
     const commendRes = await memberPage.request.post(`${BASE_URL}/api/actions`, {
       headers: { Origin: BASE_URL, 'Content-Type': 'application/json' },
       data: JSON.stringify({ action: 'add-commendation', characterId: 'bnet:us:1:9101', message: 'Thanks for keeping the community welcoming!' }),
     });
     expect(commendRes.status()).toBe(200);
 
-    // Graduate is BLOCKED (403) on guild-only mutations: bank request, sync token, favorite, and /api/sync
+    const shortenRes = await memberPage.request.post(`${BASE_URL}/api/actions`, {
+      headers: { Origin: BASE_URL, 'Content-Type': 'application/json' },
+      data: JSON.stringify({ action: 'shorten-review-link', characterId: 'bnet:us:1:9201' }),
+    });
+    expect(shortenRes.status()).toBe(200);
+
+    // Graduate is BLOCKED (403) on guild-only mutations: bank request, sync token, favorite, set-offer, and /api/sync
     const bankReqRes = await memberPage.request.post(`${BASE_URL}/api/actions`, {
       headers: { Origin: BASE_URL, 'Content-Type': 'application/json' },
       data: JSON.stringify({ action: 'request-item', itemKey: '4338:0:0', quantity: 1, characterId: 'bnet:us:1:9201', note: 'Should be blocked' }),
@@ -494,6 +520,12 @@ test.describe.serial('Alumni Charter & Non-Competitive Honor E2E (Mock Battle.ne
     });
     expect(favRes.status()).toBe(403);
 
+    const offerRes = await memberPage.request.post(`${BASE_URL}/api/actions`, {
+      headers: { Origin: BASE_URL, 'Content-Type': 'application/json' },
+      data: JSON.stringify({ action: 'set-offer', recipeKey: 'bnet:us:1:9201:197:12078', offered: true }),
+    });
+    expect(offerRes.status()).toBe(403);
+
     const syncRes = await memberPage.request.post(`${BASE_URL}/api/sync`, {
       headers: { Origin: BASE_URL, 'Content-Type': 'application/json' },
       data: JSON.stringify({
@@ -506,5 +538,20 @@ test.describe.serial('Alumni Charter & Non-Competitive Honor E2E (Mock Battle.ne
       }),
     });
     expect(syncRes.status()).toBe(403);
+
+    // Rejoining: moving Lyra Alt back into E2E Test Guild upgrades membership_status back to 'guild' and clears graduated_at
+    mockBnet.setCharacterGuild(9202, { id: 9901, name: 'E2E Test Guild', slug: 'e2e-test-guild', rank: 2 });
+    mockBnet.setPersona('member');
+    await memberPage.goto(`${BASE_URL}/account`);
+    await Promise.all([
+      memberPage.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+      memberPage.locator('a[href="/auth/battlenet"]').click(),
+    ]);
+    const rejoinedRow = (await getPool().query(
+      `SELECT active, membership_status, graduated_at FROM memberships WHERE account_id='bnet:900102' AND guild_id='bnet:us:e2e-test-guild'`
+    )).rows[0];
+    expect(rejoinedRow.active).toBe(true);
+    expect(rejoinedRow.membership_status).toBe('guild');
+    expect(rejoinedRow.graduated_at).toBeNull();
   });
 });

@@ -237,7 +237,10 @@ const historyUrl = (mode: string, playerOverride?: string) =>
 const liqStatusUrl = (statusMode: string) =>
   bankUrl({ tab: 'liquidation', lstatus: statusMode, liqpage: 1 });
 const isAlumni = account?.membershipStatus === 'alumni';
-const eligible = isAlumni ? [] : characters.filter(character => character.verified && character.guildRank);
+const activeGuildCharIds = new Set((account?.guildCharacters ?? []).map((gc: { id: string }) => gc.id));
+const eligible = isAlumni
+  ? []
+  : characters.filter(character => character.verified && (activeGuildCharIds.size > 0 ? activeGuildCharIds.has(character.id) : Boolean(character.guildRank)));
 const qualityClass = (name: string | null | undefined) => name ? `quality-${name.toLowerCase()}` : '';
 const liqEmptyMessage = !bank.length
   ? 'Sync your bank character from the Helping Hand addon to populate guild bank stock.'
@@ -409,18 +412,20 @@ const liqEmptyMessage = !bank.length
           >
             <summary class="roster-summary roster-summary-table roster-table-bank">
               <div class="roster-identity">
-                <button
-                  type="button"
-                  class="fav-heart"
-                  data-fav-toggle={item.itemKey}
-                  aria-pressed={item.favorite ? 'true' : 'false'}
-                  aria-label={item.favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`}
-                  title={item.favorite ? 'Remove favorite' : 'Add favorite'}
-                >
-                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                  </svg>
-                </button>
+                {!isAlumni && (
+                  <button
+                    type="button"
+                    class="fav-heart"
+                    data-fav-toggle={item.itemKey}
+                    aria-pressed={item.favorite ? 'true' : 'false'}
+                    aria-label={item.favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`}
+                    title={item.favorite ? 'Remove favorite' : 'Add favorite'}
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                    </svg>
+                  </button>
+                )}
                 <strong class={`roster-name ${qualityClass(item.qualityName)}`}>{item.name}</strong>
                 {item.liquidation.shortBadge && (
                   <span class={`liq-pill liq-pill-${item.liquidation.status}`} title={item.liquidation.statusLabel}>{item.liquidation.shortBadge}</span>
@@ -631,18 +636,20 @@ const liqEmptyMessage = !bank.length
                 >
                   <summary class="roster-summary roster-summary-table roster-table-liquidation">
                     <div class="roster-identity">
-                      <button
-                        type="button"
-                        class="fav-heart"
-                        data-fav-toggle={item.itemKey}
-                        aria-pressed={item.favorite ? 'true' : 'false'}
-                        aria-label={item.favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`}
-                        title={item.favorite ? 'Remove favorite' : 'Add favorite'}
-                      >
-                        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                        </svg>
-                      </button>
+                      {!isAlumni && (
+                        <button
+                          type="button"
+                          class="fav-heart"
+                          data-fav-toggle={item.itemKey}
+                          aria-pressed={item.favorite ? 'true' : 'false'}
+                          aria-label={item.favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`}
+                          title={item.favorite ? 'Remove favorite' : 'Add favorite'}
+                        >
+                          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                          </svg>
+                        </button>
+                      )}
                       <strong class={`roster-name ${qualityClass(item.qualityName)}`}>{item.name}</strong>
                       {item.liquidation.shortBadge && (
                         <span class={`liq-pill liq-pill-${item.liquidation.status}`}>{item.liquidation.shortBadge}</span>
@@ -721,11 +728,13 @@ const liqEmptyMessage = !bank.length
                             </button>
                           );
                         }
-                        const msg = !eligible.length
-                          ? 'Requests require a verified guild character.'
-                          : requestableBanks.length === 0
-                            ? 'This stock is view only.'
-                            : 'All requestable stock is currently reserved.';
+                        const msg = isAlumni
+                          ? 'Bank requests are available to active guild characters.'
+                          : !eligible.length
+                            ? 'Requests require a verified guild character.'
+                            : requestableBanks.length === 0
+                              ? 'This stock is view only.'
+                              : 'All requestable stock is currently reserved.';
                         return <p class="notice">{msg}</p>;
                       })()}
                       {isGuildMaster && item.itemId > 0 && (
@@ -921,7 +930,7 @@ const liqEmptyMessage = !bank.length
           <input id="bank-request-item-key" type="hidden" name="itemKey" value="" />
           <label>Character
             <select id="bank-request-character" name="characterId" required>
-              {eligible.map(character => <option value={character.id} selected={character.isMain}>{character.name}</option>)}
+              {eligible.map((character, idx) => <option value={character.id} selected={character.isMain || (idx === 0 && !eligible.some(c => c.isMain))}>{character.name}</option>)}
             </select>
           </label>
           <div class="bank-request-qty-field">

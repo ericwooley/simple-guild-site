@@ -224,14 +224,14 @@ const profileReviewLink = profile && guild
                 {alt.className && <span class="roster-meta">{alt.className}</span>}
               </div>
               <span class={`roster-cell roster-cell-level ${alt.level ? levelQualityClass(alt.level) : 'roster-cell-muted'}`}>{alt.level ?? '—'}</span>
-              <span class={`roster-cell ${alt.guildRank ? rankQualityClass(alt.guildRankIndex) : 'roster-cell-muted'}`}>{alt.guildRank || 'Unknown'}</span>
+              <span class={`roster-cell ${alt.isGraduate ? 'quality-rare' : alt.guildRank ? rankQualityClass(alt.guildRankIndex) : 'roster-cell-muted'}`}>{alt.guildRank || 'Unknown'}</span>
             </div>
           ))}
         </div>
       </GuildPanel>
     )}
 
-    {permissions.assignTitles && (
+    {permissions.assignTitles && !profile.isGraduate && (
       <GuildPanel id="character-titles" title="Guild profession designations" icon="notice">
         {suggestedTitles.length > 0 && (
           <div class="row-actions" style="justify-content: flex-start; margin-bottom: 18px;">
@@ -260,7 +260,7 @@ const profileReviewLink = profile && guild
       </GuildPanel>
     )}
 
-    {canManageContributions && (
+    {canManageContributions && !profile.isGraduate && (
       <GuildPanel id="character-contribution" title="Give bank contribution" icon="chest">
         <ActionForm action="add-bank-contribution" label="Save bank contribution" values={{ characterId: profile.id }} class="stacked-form">
           <div class="currency-inputs">

@@ -148,3 +148,68 @@ test('buildCommunityRosterAndBadges surfaces full alumni account with no in-guil
   assert.equal(profileBadges['grad-60'].rep, 15);
   assert.equal(profileBadges['grad-22'].rep, 15);
 });
+
+test('buildCommunityRosterAndBadges preserves officer-only withdrawal ledger for graduates and aggregates split donations before flooring', () => {
+  const donationHonorPoints = (copper) => Number(BigInt(copper) / 5000n);
+  const formatCopper = (c) => `${Number(BigInt(c) / 10000n)}g`;
+  const formatSignedCopper = (c) => `${BigInt(c) < 0n ? '-' : ''}${Number((BigInt(c) < 0n ? -BigInt(c) : BigInt(c)) / 10000n)}g`;
+  const sharedInputs = {
+    baseRoster: [
+      {
+        id: 'char-alt',
+        name: 'Lyra Alt',
+        realm: 'Roleplay PvP',
+        level: 18,
+        className: 'Hunter',
+        guildRank: 'Member',
+        guildRankIndex: 2,
+        isBankAlt: false,
+        verified: true,
+        titles: [],
+        commendationCount: 0,
+        helpingPoints: 0,
+        donationPoints: 0,
+        reputationCount: 0,
+        reputation: { count: 0, standing: 'Neutral', label: 'Neutral (0)', tier: 'neutral' },
+        donatedCopper: 3000,
+        donatedFormatted: '0g',
+        _rawDonationCopperBig: 3000n,
+        professions: [],
+      },
+    ],
+    memberships: [
+      { accountId: 'acct-lyra', role: 'member', membershipStatus: 'guild', primaryCharacterId: 'char-main', graduatedAt: null },
+    ],
+    accountCharacters: [
+      { id: 'char-main', accountId: 'acct-lyra', name: 'Lyra Crafter', realm: 'Roleplay PvP', level: 60, className: 'Mage', guildName: 'Endgame Raid Guild', verified: true },
+      { id: 'char-alt', accountId: 'acct-lyra', name: 'Lyra Alt', realm: 'Roleplay PvP', level: 18, className: 'Hunter', guildName: 'Band of the Helping Hand', verified: true },
+    ],
+    accountIdByCharId: new Map([['char-main', 'acct-lyra'], ['char-alt', 'acct-lyra']]),
+    accountIdByCharNorm: new Map([['lyra crafter', 'acct-lyra'], ['lyra alt', 'acct-lyra']]),
+    donationStats: (norm) => (norm === 'lyra crafter' ? { count: 1, copperBig: 3000n } : { count: 0, copperBig: 0n }),
+    donationHonorPoints,
+    formatCopper,
+    formatSignedCopper,
+  };
+
+  // Officer view includes graduate withdrawal & negative net ledger
+  const officerView = buildCommunityRosterAndBadges({
+    ...sharedInputs,
+    withdrawStats: (norm) => (norm === 'lyra crafter' ? { count: 1, copperBig: 500000n } : { count: 0, copperBig: 0n }),
+  });
+  const officerGrad = officerView.graduates[0];
+  assert.equal(officerGrad.withdrawnCount, 1);
+  assert.equal(officerGrad.withdrawnCopper, 500000);
+  assert.equal(officerGrad.netContributionCopper, -497000);
+  assert.equal(officerGrad.netContributionFormatted, '-49g');
+  // Split 30s + 30s = 60s across alt + graduated main yields 1 donation honor point across the account
+  assert.equal(officerGrad.accountReputationCount, 1);
+  assert.equal(officerView.profileBadges['char-alt'].rep, 1);
+  assert.equal(officerView.profileBadges['char-main'].rep, 1);
+
+  // Member view omits withdrawal/net fields completely
+  const memberView = buildCommunityRosterAndBadges(sharedInputs);
+  const memberGrad = memberView.graduates[0];
+  assert.equal('withdrawnCopper' in memberGrad, false);
+  assert.equal('netContributionCopper' in memberGrad, false);
+});

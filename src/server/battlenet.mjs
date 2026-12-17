@@ -490,8 +490,8 @@ export async function syncBattleNetGuildMembership(db, accountId, region, charac
         await db.query('UPDATE guilds SET name=$2, realm=$3, blizzard_guild_id=COALESCE(blizzard_guild_id, $4) WHERE id=$1', [guildRowId, guildName, guildRealm, effectiveBnetGuildId]);
         const role = matching.some(c => c.guildRankIndex === 0) ? 'owner' : 'member';
         await db.query(
-          `INSERT INTO memberships(account_id,guild_id,role,active,membership_status) VALUES($1,$2,$3,true,'guild')
-           ON CONFLICT(account_id,guild_id) DO UPDATE SET role=excluded.role,active=true,membership_status='guild'`,
+          `INSERT INTO memberships(account_id,guild_id,role,active,membership_status,graduated_at) VALUES($1,$2,$3,true,'guild',NULL)
+           ON CONFLICT(account_id,guild_id) DO UPDATE SET role=excluded.role,active=true,membership_status='guild',graduated_at=NULL`,
           [accountId,guildRowId,role]
         );
       }
@@ -608,6 +608,7 @@ export async function syncBattleNetGuildMembership(db, accountId, region, charac
             `UPDATE memberships
              SET role=$3,
                  membership_status='guild',
+                 graduated_at=NULL,
                  primary_character_id=CASE
                    WHEN primary_character_id IS NOT NULL AND EXISTS (
                      SELECT 1 FROM account_characters ac WHERE ac.id = memberships.primary_character_id AND ac.account_id = $1 AND ac.verified = true

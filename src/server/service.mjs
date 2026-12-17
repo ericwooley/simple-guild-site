@@ -523,8 +523,8 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
                 guild_name AS "guildName", guild_slug AS "guildSlug", guild_id AS "guildId", guild_rank AS "guildRank", guild_rank_index AS "guildRankIndex",
                 avatar_url AS "avatarUrl", render_url AS "renderUrl", is_main AS "isMain", verified, updated_at AS "updatedAt"
          FROM account_characters
-         WHERE account_id = ANY($1::text[]) AND verified = true`,
-        [activeMemberAccountIds]
+         WHERE account_id = ANY($1::text[]) AND verified = true AND ($2::text IS NULL OR region = $2)`,
+        [activeMemberAccountIds, guild.region || null]
       )).rows.map(c => ({
         ...c,
         updatedAt: c.updatedAt instanceof Date ? c.updatedAt.toISOString() : (c.updatedAt ?? null),
@@ -745,6 +745,7 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
       donatedCopper: totalContributionCopper,
       donatedFormatted: formatCopper(totalContributionBig),
       manualContributionCopper: clampSafeInt(manualStats.copperBig),
+      _rawDonationCopperBig: isBankAlt ? 0n : rawTotalBig,
       ...(withdrawStats ? {
         withdrawnCount: withdrawStats.count,
         withdrawnCopper: clampSafeInt(withdrawStats.copperBig),
@@ -773,8 +774,12 @@ export async function getPortalData(request, { identityOverride = null, guildIdO
     commendationStats,
     donationStats: (norm) => donationByNorm.get(norm) ?? { count: 0, copperBig: 0n },
     manualContribStats,
+    withdrawStats: canManageContributions
+      ? ((norm) => withdrawByNorm.get(norm) ?? { count: 0, copperBig: 0n })
+      : null,
     donationHonorPoints,
     formatCopper,
+    formatSignedCopper,
     clampSafeInt,
     guildRealm: guild.realm,
   });
@@ -1196,7 +1201,6 @@ function need(condition,message,status=403) { if (!condition) throw new InputErr
 async function computeCommendationAwards(db, guildId, authorAccountId, authorLevel, resolvedTargets) {
   const bnetParts = typeof guildId === 'string' && guildId.startsWith('bnet:') ? guildId.split(':') : null;
   const guildRegion = bnetParts ? (bnetParts[1] || null) : null;
-  const guildSlug = bnetParts ? (bnetParts.slice(2).join(':') || null) : null;
   const basePoints = helpingPointsForLevel(authorLevel);
   const awards = new Map();
   const seenTargetAccounts = new Set();
@@ -1205,10 +1209,17 @@ async function computeCommendationAwards(db, guildId, authorAccountId, authorLev
     const acctRow = (await db.query(
       `SELECT account_id AS "accountId" FROM guild_characters WHERE guild_id=$1 AND account_id IS NOT NULL AND active=true AND (id=$2 OR lower(btrim(name))=$3) ORDER BY (id=$2) DESC, account_id ASC LIMIT 1`,
       [guildId, target.id, norm]
-    )).rows[0] ?? (guildSlug ? (await db.query(
-      `SELECT account_id AS "accountId" FROM account_characters WHERE guild_slug=$1 AND ($4::text IS NULL OR region=$4) AND verified=true AND (id=$2 OR lower(btrim(name))=$3) ORDER BY (id=$2) DESC, account_id ASC LIMIT 1`,
-      [guildSlug, target.id, norm, guildRegion]
-    )).rows[0] : null);
+    )).rows[0] ?? (await db.query(
+      `SELECT ac.account_id AS "accountId"
+       FROM account_characters ac
+       JOIN memberships m ON m.account_id = ac.account_id AND m.guild_id = $1 AND m.active = true
+       WHERE ac.verified = true
+         AND ($4::text IS NULL OR ac.region = $4)
+         AND (ac.id = $2 OR lower(btrim(ac.name)) = $3)
+       ORDER BY (ac.id = $2) DESC, ac.account_id ASC
+       LIMIT 1`,
+      [guildId, target.id, norm, guildRegion]
+    )).rows[0] ?? null;
     const targetAccountId = acctRow?.accountId ?? null;
     if (targetAccountId) {
       need(!seenTargetAccounts.has(targetAccountId), `You can only thank ${target.name}'s account once per day.`, 429);
@@ -1220,8 +1231,8 @@ async function computeCommendationAwards(db, guildId, authorAccountId, authorLev
       const peerRows = (await db.query(
         `SELECT id, lower(btrim(name)) AS norm FROM guild_characters WHERE guild_id=$1 AND account_id=$2
          UNION
-         SELECT id, lower(btrim(name)) AS norm FROM account_characters WHERE account_id=$2 AND verified=true AND ($3::text IS NULL OR guild_slug=$3) AND ($4::text IS NULL OR region=$4)`,
-        [guildId, targetAccountId, guildSlug, guildRegion]
+         SELECT id, lower(btrim(name)) AS norm FROM account_characters WHERE account_id=$2 AND verified=true AND ($3::text IS NULL OR region=$3)`,
+        [guildId, targetAccountId, guildRegion]
       )).rows;
       for (const p of peerRows) {
         if (p.id) charIds.add(p.id);
@@ -1258,7 +1269,7 @@ async function getPortalDataForSyncOrSession(request) {
         `SELECT t.account_id AS "accountId", t.guild_id AS "guildId", t.scope,
                 a.battle_tag AS "battleTag", a.test_account AS "testAccount", a.email, a.email_verified AS "emailVerified",
                 a.email_opted_out AS "emailOptedOut", a.profile_plug AS "profilePlug", a.primary_character_id AS "primaryCharacterId",
-                m.role
+                m.role, m.membership_status AS "membershipStatus"
          FROM sync_tokens t
          JOIN accounts a ON a.id = t.account_id
          JOIN memberships m ON m.account_id = t.account_id AND m.guild_id = t.guild_id
@@ -1272,6 +1283,7 @@ async function getPortalDataForSyncOrSession(request) {
         battleTag: row.battleTag,
         testAccount: Boolean(row.testAccount),
         role: row.role,
+        membershipStatus: row.membershipStatus || 'guild',
         email: row.email ?? null,
         emailVerified: Boolean(row.emailVerified),
         emailOptedOut: Boolean(row.emailOptedOut),
@@ -1433,9 +1445,7 @@ export async function getGuildAddonData(request) {
   const members = (data.roster ?? []).map(m => {
     const badge = m.profileBadge ?? null;
     const totalRep = badge ? (Number(badge.rep) || 0) : (Number(m.accountReputationCount ?? m.reputationCount) || 0);
-    const standing = totalRep > 0
-      ? (reputationStanding(totalRep)?.label || badge?.standing || m.reputation?.label || 'Neutral')
-      : (m.reputation?.label || 'Neutral');
+    const standing = reputationStanding(totalRep)?.standing || 'Neutral';
     return {
       name: String(m.name || ''),
       rank: m.isGraduate ? 'Graduate' : (m.guildRank || ''),
@@ -1595,10 +1605,11 @@ export async function handleAction(request, address) {
     const db = getPool();
     const acct = await getIdentity(request, db);
     need(acct, 'Sign in before using this action.', 401);
-    const activeGuildId = acct.guildId || (await db.query(
-      `SELECT guild_id AS "guildId" FROM memberships WHERE account_id=$1 AND active=true ORDER BY guild_id LIMIT 1`,
+    const acctChars = (await db.query(
+      `SELECT id, guild_slug AS "guildSlug", guild_id AS "guildId", region, is_main AS "isMain", verified FROM account_characters WHERE account_id=$1`,
       [acct.id]
-    )).rows[0]?.guildId || null;
+    )).rows;
+    const activeGuildId = await resolveActiveGuildId(db, acct, acctChars);
     need(activeGuildId, 'Only verified guild members can create review links.', 403);
     const characterId = typeof body.characterId === 'string' ? body.characterId.trim() : '';
     need(characterId.length > 0 && characterId.length <= 120, 'Choose a valid character.', 400);
@@ -1844,8 +1855,13 @@ export async function handleAction(request, address) {
       if (acctOwned.rowCount) {
         await db.query('UPDATE account_characters SET is_main=false,updated_at=now() WHERE account_id=$1 AND is_main=true',[account.id]);
         await db.query('UPDATE account_characters SET is_main=true,updated_at=now() WHERE id=$1 AND account_id=$2',[body.characterId,account.id]);
-        if (account.guildId) {
-          await db.query('UPDATE guild_characters SET is_main=(id=$1) WHERE guild_id=$2 AND account_id=$3',[body.characterId,account.guildId,account.id]);
+        const acctChars = (await db.query(
+          `SELECT id, guild_slug AS "guildSlug", guild_id AS "guildId", region, is_main AS "isMain", verified FROM account_characters WHERE account_id=$1`,
+          [account.id]
+        )).rows;
+        const targetGuildId = (await resolveActiveGuildId(db, account, acctChars)) || account.guildId;
+        if (targetGuildId) {
+          await db.query('UPDATE guild_characters SET is_main=(id=$1) WHERE guild_id=$2 AND account_id=$3',[body.characterId,targetGuildId,account.id]);
         }
         return {ok:true,message:'Saved.'};
       }
