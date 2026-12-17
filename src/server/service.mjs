@@ -2528,7 +2528,7 @@ export async function handleSync(request, address) {
         const preChars = (await preDb.query(`SELECT id,guild_slug AS "guildSlug",guild_id AS "guildId",region,is_main AS "isMain",verified FROM account_characters WHERE account_id=$1`, [preAcct.id])).rows;
         const gid = await resolveActiveGuildId(preDb, preAcct, preChars);
         if (gid) {
-          const preMem = (await preDb.query(`SELECT role FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true`, [preAcct.id, gid])).rows[0];
+          const preMem = (await preDb.query(`SELECT role FROM memberships WHERE account_id=$1 AND guild_id=$2 AND active=true AND membership_status='guild'`, [preAcct.id, gid])).rows[0];
           if (preMem) { preAccount = { ...preAcct, role: preMem.role }; preGuildId = gid; }
         }
       }

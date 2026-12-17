@@ -122,23 +122,23 @@ export function createMockBattleNetServer() {
   };
 
   const allChars = Object.values(PERSONAS).flatMap(p => p.characters);
-  const guildRosterMembers = [
-    ...PERSONAS.gm.characters,
-    ...PERSONAS.member.characters,
-  ].map(c => ({
-    rank: c.guild.rank,
-    character: {
-      id: c.id,
-      name: c.name,
-      surname: c.surname,
-      slug: c.slug,
-      level: c.level,
-      ruleset: c.ruleset,
-      playable_class: c.playable_class,
-      playable_race: c.playable_race,
-      faction: c.faction,
-    },
-  }));
+  const rosterForSlug = (slug) =>
+    allChars
+      .filter(c => c.guild && c.guild.slug === slug)
+      .map(c => ({
+        rank: c.guild.rank,
+        character: {
+          id: c.id,
+          name: c.name,
+          surname: c.surname,
+          slug: c.slug,
+          level: c.level,
+          ruleset: c.ruleset,
+          playable_class: c.playable_class,
+          playable_race: c.playable_race,
+          faction: c.faction,
+        },
+      }));
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
@@ -220,19 +220,19 @@ export function createMockBattleNetServer() {
       const slug = decodeURIComponent(rosterMatch[1]);
       if (slug === 'e2e-test-guild') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ guild: { id: 9901, name: 'E2E Test Guild' }, members: guildRosterMembers }));
+        res.end(JSON.stringify({ guild: { id: 9901, name: 'E2E Test Guild' }, members: rosterForSlug('e2e-test-guild') }));
         return;
       }
       if (slug === 'other-guild') {
-        const otherMembers = PERSONAS.outsider.characters.map(c => ({
-          rank: c.guild.rank,
-          character: {
-            id: c.id, name: c.name, surname: c.surname, slug: c.slug, level: c.level,
-            ruleset: c.ruleset, playable_class: c.playable_class, playable_race: c.playable_race, faction: c.faction,
-          },
-        }));
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ guild: { id: 9999, name: 'Other Guild' }, members: otherMembers }));
+        res.end(JSON.stringify({ guild: { id: 9999, name: 'Other Guild' }, members: rosterForSlug('other-guild') }));
+        return;
+      }
+      const dynamicMembers = rosterForSlug(slug);
+      if (dynamicMembers.length > 0) {
+        const sampleGuild = allChars.find(c => c.guild?.slug === slug)?.guild;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ guild: { id: sampleGuild?.id ?? 9950, name: sampleGuild?.name ?? slug }, members: dynamicMembers }));
         return;
       }
       res.writeHead(404);
@@ -259,7 +259,16 @@ export function createMockBattleNetServer() {
       return `http://127.0.0.1:${addr.port}`;
     },
     setPersona(name) { currentPersona = name; },
+    setCharacterGuild(charId, guild) {
+      const found = allChars.find(c => c.id === charId);
+      if (found) found.guild = guild;
+    },
+    setCharacterLevel(charId, level) {
+      const found = allChars.find(c => c.id === charId);
+      if (found) found.level = level;
+    },
     async stop() {
+      server.closeAllConnections?.();
       await new Promise(resolve => server.close(resolve));
     },
   };
