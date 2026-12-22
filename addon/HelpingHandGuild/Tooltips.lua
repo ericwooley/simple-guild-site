@@ -174,13 +174,21 @@ local function onItemTooltip(tooltip, data)
     end
 end
 
+local function isSecret(v)
+    return issecretvalue and issecretvalue(v)
+end
+
 local function onUnitTooltip(tooltip)
     if not (HelpingHandGuildDB and HelpingHandGuildDB.showTooltips) then return end
     if not tooltip or not tooltip.GetUnit then return end
-    local _, unit = tooltip:GetUnit()
-    if not unit or not UnitIsPlayer or not UnitIsPlayer(unit) then return end
-    local name = UnitName and UnitName(unit) or nil
-    if not name or not G.memberByNorm then return end
+    local okUnit, _, unit = pcall(tooltip.GetUnit, tooltip)
+    if not okUnit or not unit or isSecret(unit) or type(unit) ~= "string" then return end
+    if not UnitIsPlayer then return end
+    local okPlayer, isPlayer = pcall(UnitIsPlayer, unit)
+    if not okPlayer or isSecret(isPlayer) or not isPlayer then return end
+    if not UnitName then return end
+    local okName, name = pcall(UnitName, unit)
+    if not okName or not name or isSecret(name) or type(name) ~= "string" or not G.memberByNorm then return end
     local member = G.memberByNorm[G.Norm(name)]
     if not member then return end
 
